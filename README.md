@@ -1,17 +1,61 @@
 # Pi Pocket Docker
 
-Docker/Podman Compose deployment for Pi Pocket and Pi Agent.
+Docker (rootful) and Podman (rootless) deployment for Pi Pocket and Pi Agent.
 
-Clone with the submodules, create `proxy-secrets.json` from `proxy-secrets.example.json`, then start the stack.
-The egress-proxy CA is generated automatically on first startup:
+## Requirements
 
-```sh
-git clone --recurse-submodules <repository-url>
-cd pi-pocket-docker
-cp proxy-secrets.example.json proxy-secrets.json
-```
+- **Docker Engine 29 or newer** (alternatively Podman 6 or newer).
+- **Docker Compose v5** (alternatively Podman Compose 1.6).
+- About 3 GB of memory for the default stack, most of it for the browser.
+
+See [docker/README.md](docker/README.md) for network layout, allowlist configuration, persistent volumes, and operations.
+
+## Quick start
+
+1. **Clone the repository** with submodules:
+
+   ```sh
+   git clone --recurse-submodules https://gitlab.wgtn.cat-it.co.nz/frederikl/pi-pocket-docker.git
+   cd pi-pocket-docker
+   ```
+
+2. **Create the `proxy-secrets.json` file**:
+
+   ```sh
+   cp proxy-secrets.example.json proxy-secrets.json
+   ```
+
+3. **Build and start the stack:**
+
+   ```sh
+   docker compose up -d --build
+   ```
+
+## Interfaces
+
+This tool comes with two primary interfaces:
+
+* A web-based interface based on [Pi Pocket](https://github.com/TannerMidd/pi-pocket).
+
+  To access the web interface, open the sign-in link from the logs:
+
+  ```sh
+  docker compose logs -f app
+  ```
+
+* A TUI-based interface based on [Pi Agent](https://github.com/earendil-works/pi).
+
+  To access the CLI interface, start an agent session:
+
+  ```sh
+  docker compose run --rm agent
+  ```
+
+## Alternative deployment options
 
 1. **Docker deployment** (using transparent DNS interception):
+
+   Use the `docker-compose.yml` file:
 
    ```sh
    docker compose up --build
@@ -19,18 +63,8 @@ cp proxy-secrets.example.json proxy-secrets.json
 
 2. **Podman deployment** (using explicit HTTP proxy):
 
+   Use the `docker-compose.podman.yml` file:
+
    ```sh
    docker compose -f docker-compose.podman.yml up --build
    ```
-
-   Podman deployments must use the HTTP-proxy based egress setup, since aardvark-dns blocks forwarding on internal networks.
-
-Open <http://localhost:8787> on the Docker host.
-
-To run the optional Pi CLI container with the same sign-ins and workspace, use
-`docker compose --profile agent run --build --rm agent` (or add `-f docker-compose.podman.yml` for Podman).
-
-See [docker/README.md](docker/README.md)
-for requirements, network layout, allowlist configuration, persistent volumes, and operations.
-
-The application source and MCP extension are pinned as Git submodules at `src/pi-pocket/` and `src/pocket-mcp/`.

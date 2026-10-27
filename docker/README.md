@@ -15,17 +15,8 @@ docker compose -f docker-compose.podman.yml up --build # Podman (explicit HTTP p
 
 Then open the published address on the Docker host: <http://localhost:8787>.
 
-This page describes the stack. The development sandbox runs a separate container runtime sidecar, which this
-stack does not use; [`SIDECAR.md`](SIDECAR.md) describes it and how to keep it off the host's network. How the
-sandbox was tested from the inside, and what those results do and do not cover, is in
+How the sandbox was tested from the inside, and what those results do and do not cover, is in
 [`SANDBOX-TESTING.md`](SANDBOX-TESTING.md).
-
-## Requirements
-
-- **Docker Engine 29 or newer** (the app image uses `COPY --parents`) or **Podman** with Docker Compose (`docker compose` against `podman.sock`).
-- **Docker Compose v5** (`docker compose`) supporting `extends` and `depends_on: condition: service_completed_successfully` (`podman-compose` 1.6.0 maps `service_completed_successfully` to `stopped` without checking exit codes).
-- About 3 GB of memory for the default stack, most of it for the browser. The optional `agent` service has a 512 MB
-  memory limit; allow for that separately when running it alongside the stack.
 
 ## Services
 
@@ -235,7 +226,7 @@ configuration and CA:
 
 - `docker/pi-pocket/config.json` — Pi Pocket's initial `config.json` with an owner user and the MCP extension
   enabled. Contains a default `ownerToken` ("letmein") for development; rotate it on first login.
-- `docker/pi/agent/settings.json` — Pi agent settings, including `collapseChangelog: true` and `codemode`
+- `docker/pi/agent/settings.json` — Pi agent settings, including `collapseChangelog: true`, `codemode`
   enabled by default via `defaultTools`; used by both the app and Pi CLI images.
 - `docker/pi/agent/mcp.json` — MCP server configuration, pointing to the Radius MCP endpoint; used by both images.
 - `src/pocket-mcp/` — the pinned pocket-mcp submodule. The image copies `mcp.ts` and `mcp/` into Pi Pocket's
