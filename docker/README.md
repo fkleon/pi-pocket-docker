@@ -33,7 +33,6 @@ How the sandbox was tested from the inside, and what those results do and do not
 | `app`         | `docker/app.Dockerfile`                   | internal           | Pi Pocket                                                             |
 | `agent`       | `docker/agent.Dockerfile`                 | internal           | optional interactive Pi CLI, sharing sign-ins and workspace           |
 | `ingress`     | `nginx/nginx-unprivileged:1.31.10-alpine-perl` | frontend, internal | reverse proxy; the only published port                           |
-| `podman-init` | `busybox:stable`                          | none               | optional (`docker-compose.podman-sidecar.yml`); initializes sidecar volumes |
 | `podman`      | `docker/podman-sidecar.Dockerfile`        | sandbox            | optional (`docker-compose.podman-sidecar.yml`); rootless Podman daemon |
 
 ## Network isolation
@@ -314,12 +313,13 @@ The sidecar does not run as `APP_UID`. It runs as `PODMAN_UID` (default `10002`,
 /run/podman/podman.sock  10002:10001  0660   app/agent connect through the group
 ```
 
-`podman-init` sets directory ownership and the `setgid` bit on every start (`FSETID` keeps `2770` when `APP_GID`
-differs from `0`), the image bakes the uid and keeps `APP_GID` as a supplementary group, and `docker/podman/entrypoint.sh`
-ensures `/run/podman/podman.sock` gets group `APP_GID` and mode `0660` once `podman system service` binds it
-(since `podman system service` forces `0600` regardless of `umask`). Set `PODMAN_UID` / `PODMAN_GID` in `.env` to move
-the sidecar to another uid — do not set them to `APP_UID`/`APP_GID` (`10001`) or `10003` (`gateway`/`ca-init`), and
-note that changing `PODMAN_UID` after pulling images does not re-chown existing layers inside `podman-storage`.
+`docker/podman-sidecar.Dockerfile` bakes the uid, directory ownership, `setgid` (`2770`) on `/run/podman`, and the
+supplementary `APP_GID` group into the image (which Docker copies onto fresh `podman-storage` and `podman-sock`
+volumes), while `docker/podman/entrypoint.sh` ensures `/run/podman/podman.sock` gets group `APP_GID` and mode `0660`
+once `podman system service` binds it (since `podman system service` forces `0600` regardless of `umask`). Set
+`PODMAN_UID` / `PODMAN_GID` in `.env` to move the sidecar to another uid — do not set them to `APP_UID`/`APP_GID`
+(`10001`) or `10003` (`gateway`/`ca-init`), and remove `podman-storage` and `podman-sock` (`docker volume rm`) if
+changing `PODMAN_UID`, `PODMAN_GID`, or `APP_GID` on an existing stack so Docker recreates them with the new IDs.
 
 What this gains: `app` and `agent` are no longer the same user as the sidecar, so they cannot read or `ptrace` its
 process. That process holds the API state and any registry credential used for a pull, and it previously ran as their
@@ -378,8 +378,7 @@ Named volumes hold internal stack state, and `./workspace` (or `PI_WORKSPACE_DIR
 `app`, `agent`, `chrome`, and `ca-init` define a non-root account named `user` with `HOME=/home/user`. By default,
 `app`, `agent`, and `chrome` share UID/GID `10001` (`APP_UID`/`APP_GID`), `gateway` and `ca-init` run as UID/GID
 `10003`, and `ingress` runs as `nginx`. When `docker-compose.podman-sidecar.yml` is enabled, `podman` runs as UID/GID
-`10002` (`PODMAN_UID`/`PODMAN_GID`) with `APP_GID` as a supplementary group, and `podman-init` runs briefly as `0:0`
-with `CHOWN`, `FOWNER`, `DAC_OVERRIDE`, and `FSETID` to initialize `podman-storage` and `podman-sock`. Chrome mounts `/workspace`
+`10002` (`PODMAN_UID`/`PODMAN_GID`) with `APP_GID` as a supplementary group. Chrome mounts `/workspace`
 read-only so it can read workspace files created by `app` and `agent` without being able to modify them. All base
 services drop capabilities, including the CA initializer.
 
@@ -466,7 +465,7 @@ For a host-side test without containers, set `IRON_PROXY_BIN` to the verified v0
 
 - The container runtime must permit the gateway's namespaced `net.ipv4.ip_unprivileged_port_start` sysctl.
 - Iron-proxy is pinned to version `0.61.0` without an image digest; pin digests for `iron-proxy`, Chrome, and other
-  third-party images (and `quay.io/podman/stable:latest` / `busybox:stable` if using `docker-compose.podman-sidecar.yml`)
+  third-party images (and `quay.io/podman/stable:latest` if using `docker-compose.podman-sidecar.yml`)
   for a fully reproducible deployment.
 - The app image installs `git`, `ca-certificates`, `ripgrep`, `fd-find`, and `podman-remote` (with `podman` and
   `docker` symlinks) on a Debian base, so Pi's shell tools work. It does not install a browser: that is the `chrome`
