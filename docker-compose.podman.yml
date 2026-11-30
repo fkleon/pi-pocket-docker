@@ -146,6 +146,7 @@ services:
     environment: *proxy-environment
     command:
       - --disable-gpu
+      - --enable-unsafe-swiftshader
       - --user-data-dir=/tmp/chrome
       - --proxy-server=http://gateway:8888
     tmpfs:
