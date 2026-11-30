@@ -29,22 +29,33 @@ services:
     networks:
       sandbox: {}
 
-  # One-shot: ensure podman volumes are owned by APP_UID:APP_GID even if pre-existing.
+  # One-shot: prepare the volumes for the uid split. The sidecar runs as its own
+  # uid, and app/agent reach its socket through APP_GID instead of owning it.
   podman-init:
     image: busybox:stable
     user: "0:0"
     network_mode: none
     read_only: true
     cap_drop: [ALL]
-    cap_add: [CHOWN]
+    # CHOWN to hand the volumes to the sidecar uid, FOWNER to chmod what it no
+    # longer owns after that, DAC_OVERRIDE to re-enter a 0700 volume on restart.
+    cap_add: [CHOWN, FOWNER, DAC_OVERRIDE]
     security_opt:
       - no-new-privileges=true
     environment:
-      OWNER: ${APP_UID:-10001}:${APP_GID:-10001}
+      PODMAN_OWNER: ${PODMAN_UID:-10002}:${PODMAN_GID:-10002}
+      SOCKET_GROUP: ${APP_GID:-10001}
     command:
       - sh
       - -c
-      - mkdir -p /vol/podman-storage/tmp /vol/podman-storage/graph && chown "$$OWNER" /vol/podman-storage /vol/podman-storage/tmp /vol/podman-storage/graph /vol/podman-sock
+      - |
+        set -eu
+        mkdir -p /vol/podman-storage/tmp /vol/podman-storage/graph
+        chown "$$PODMAN_OWNER" /vol/podman-storage /vol/podman-storage/tmp /vol/podman-storage/graph
+        chmod 0700 /vol/podman-storage /vol/podman-storage/graph
+        chown "$$PODMAN_OWNER" /vol/podman-sock
+        chgrp "$$SOCKET_GROUP" /vol/podman-sock
+        chmod 2770 /vol/podman-sock
     volumes:
       - podman-storage:/vol/podman-storage
       - podman-sock:/vol/podman-sock
@@ -56,10 +67,15 @@ services:
       context: ./docker
       dockerfile: podman-sidecar.Dockerfile
       args:
-        APP_UID: ${APP_UID:-10001}
+        PODMAN_UID: ${PODMAN_UID:-10002}
+        PODMAN_GID: ${PODMAN_GID:-10002}
         APP_GID: ${APP_GID:-10001}
     image: local/pi-pocket-podman-sidecar:latest
-    user: "${APP_UID:-10001}:${APP_GID:-10001}"
+    user: "${PODMAN_UID:-10002}:${PODMAN_GID:-10002}"
+    # Supplementary group only, so the sidecar can read the workspace that
+    # app/agent own. It does not make app/agent able to write the graphroot.
+    group_add:
+      - "${APP_GID:-10001}"
     read_only: true
     cap_drop: [ALL]
     cap_add:
@@ -75,7 +91,7 @@ services:
       - /dev/net/tun:/dev/net/tun
     environment:
       HOME: /tmp
-      XDG_RUNTIME_DIR: /run/user/${APP_UID:-10001}
+      XDG_RUNTIME_DIR: /run/user/${PODMAN_UID:-10002}
       CONTAINERS_CONF: /etc/containers/containers.conf
       CONTAINERS_STORAGE_CONF: /etc/containers/storage.conf
       SSL_CERT_FILE: /etc/iron-proxy-certs/ca-certificates.crt
@@ -87,7 +103,10 @@ services:
     command:
       - sh
       - -c
-      - rm -f /run/podman/podman.sock && exec podman system service --time=0 unix:///run/podman/podman.sock
+      # umask 007 gives the socket mode 0770, and the setgid bit on /run/podman
+      # gives it APP_GID. Together that lets app/agent connect while the socket
+      # stays owned by the sidecar uid.
+      - rm -f /run/podman/podman.sock && umask 007 && exec podman system service --time=0 unix:///run/podman/podman.sock
     configs:
       - source: podman_containers_conf
         target: /etc/containers/containers.conf
@@ -95,7 +114,7 @@ services:
         target: /etc/containers/storage.conf
     tmpfs:
       - /tmp:rw,nosuid,size=256m
-      - /run/user/${APP_UID:-10001}:rw,nosuid,noexec,size=64m,uid=${APP_UID:-10001},gid=${APP_GID:-10001},mode=0700
+      - /run/user/${PODMAN_UID:-10002}:rw,nosuid,noexec,size=64m,uid=${PODMAN_UID:-10002},gid=${PODMAN_GID:-10002},mode=0700
     volumes:
       - ca-public:/etc/iron-proxy-certs:ro
       - podman-storage:/storage
