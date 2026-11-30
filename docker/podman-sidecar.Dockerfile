@@ -25,3 +25,6 @@ RUN set -eu; \
     chmod 2770 /run/podman
 
 USER podman
+
+COPY podman/entrypoint.sh /usr/local/bin/podman-entrypoint
+ENTRYPOINT ["/bin/sh", "/usr/local/bin/podman-entrypoint"]
