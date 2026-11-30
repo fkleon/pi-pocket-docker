@@ -310,14 +310,14 @@ The sidecar does not run as `APP_UID`. It runs as `PODMAN_UID` (default `10002`,
 
 ```
 /storage                 10002:10002  0700   graphroot, unreachable for app/agent
-/run/podman              10002:10001  2770   socket directory, group APP_GID
+/run/podman              10002:10001  2770   setgid, so the socket inherits APP_GID
 /run/podman/podman.sock  10002:10001  0660   app/agent connect through the group
 ```
 
-`podman-init` sets directory ownership on every start, the image bakes the uid and keeps `APP_GID` as a
-supplementary group, and the sidecar entrypoint `chgrp`s `/run/podman/podman.sock` to `APP_GID` with mode `0660`
-once `podman system service` creates it (since `podman system service` creates the socket `0600` regardless of
-`umask`, and filesystems like ZFS may strip the directory setgid bit). Set `PODMAN_UID` / `PODMAN_GID` in `.env` to move
+`podman-init` sets directory ownership and the `setgid` bit on every start (`FSETID` keeps `2770` when `APP_GID`
+differs from `0`), the image bakes the uid and keeps `APP_GID` as a supplementary group, and `systemd-socket-activate`
+binds the socket under `umask 007` before passing it to `podman system service` (which would otherwise force `0600`).
+Set `PODMAN_UID` / `PODMAN_GID` in `.env` to move
 the sidecar to another uid — do not set them to `APP_UID`/`APP_GID` (`10001`) or `10003` (`gateway`/`ca-init`), and
 note that changing `PODMAN_UID` after pulling images does not re-chown existing layers inside `podman-storage`.
 
@@ -379,7 +379,7 @@ Named volumes hold internal stack state, and `./workspace` (or `PI_WORKSPACE_DIR
 `app`, `agent`, and `chrome` share UID/GID `10001` (`APP_UID`/`APP_GID`), `gateway` and `ca-init` run as UID/GID
 `10003`, and `ingress` runs as `nginx`. When `docker-compose.podman-sidecar.yml` is enabled, `podman` runs as UID/GID
 `10002` (`PODMAN_UID`/`PODMAN_GID`) with `APP_GID` as a supplementary group, and `podman-init` runs briefly as `0:0`
-with `CHOWN`, `FOWNER`, and `DAC_OVERRIDE` to initialize `podman-storage` and `podman-sock`. Chrome mounts `/workspace`
+with `CHOWN`, `FOWNER`, `DAC_OVERRIDE`, and `FSETID` to initialize `podman-storage` and `podman-sock`. Chrome mounts `/workspace`
 read-only so it can read workspace files created by `app` and `agent` without being able to modify them. All base
 services drop capabilities, including the CA initializer.
 

@@ -53,8 +53,9 @@ services:
     read_only: true
     cap_drop: [ALL]
     # CHOWN to hand the volumes to the sidecar uid, FOWNER to chmod what it no
-    # longer owns after that, DAC_OVERRIDE to re-enter a 0700 volume on restart.
-    cap_add: [CHOWN, FOWNER, DAC_OVERRIDE]
+    # longer owns after that, DAC_OVERRIDE to re-enter a 0700 volume on restart,
+    # FSETID to keep the setgid bit on /vol/podman-sock when gid != 0.
+    cap_add: [CHOWN, FOWNER, DAC_OVERRIDE, FSETID]
     security_opt:
       - no-new-privileges=true
     environment:
@@ -116,28 +117,12 @@ services:
       HTTP_PROXY: http://gateway:8888
       HTTPS_PROXY: http://gateway:8888
       NO_PROXY: "localhost,127.0.0.1,gateway,172.29.0.2"
-      SOCKET_GROUP: ${APP_GID:-10001}
     command:
       - sh
       - -c
-      # `podman system service` creates the socket 0600 (ignoring umask) and
-      # filesystems like ZFS may strip setgid on /run/podman, so wait for the
-      # socket and set APP_GID + 0660 explicitly.
-      - |
-        set -eu
-        rm -f /run/podman/podman.sock
-        (
-          tries=0
-          until [ -S /run/podman/podman.sock ] || [ "$$tries" -ge 100 ]; do
-            tries=$((tries + 1))
-            sleep 0.1
-          done
-          if [ -S /run/podman/podman.sock ]; then
-            chgrp "$$SOCKET_GROUP" /run/podman/podman.sock
-            chmod 0660 /run/podman/podman.sock
-          fi
-        ) &
-        exec podman system service --time=0 unix:///run/podman/podman.sock
+      # Use systemd socket activation so umask 007 and /run/podman's setgid bit
+      # apply directly (`podman system service` forces 0600 on unix:// URIs).
+      - rm -f /run/podman/podman.sock && umask 007 && exec systemd-socket-activate -l /run/podman/podman.sock podman system service --time=0
     configs:
       - source: podman_containers_conf
         target: /etc/containers/containers.conf
@@ -155,7 +140,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "test -S /run/podman/podman.sock && test \"$(stat -c '%g:%a' /run/podman/podman.sock)\" = \"${APP_GID:-10001}:660\"",
+          "test -S /run/podman/podman.sock && test -n \"$(find /run/podman/podman.sock -group ${APP_GID:-10001} -perm -0060)\"",
         ]
       interval: 5s
       timeout: 3s
