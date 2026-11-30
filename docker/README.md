@@ -272,13 +272,12 @@ sidecar relaxes `no-new-privileges`, adds `SETUID`/`SETGID` (for `newuidmap`/`ne
 and `systempaths=unconfined`, mounts `/dev/net/tun`, and disables kernel keyrings (`keyring = false` in
 `docker/podman/containers.conf` so `crun` does not call `keyctl`).
 
-By default `PODMAN_SECCOMP` falls back to `unconfined` (disabling the outer container's seccomp filter completely). To
-keep Docker's default seccomp allowlist for the sidecar with only the syscalls needed for rootless nesting added,
-generate `docker/podman/seccomp.json` and set `PODMAN_SECCOMP`:
+By default, the sidecar uses the committed `docker/podman/seccomp.json` profile (pinned to `moby/profiles`
+`seccomp/v0.3.0`), keeping Docker's default seccomp allowlist while adding only the syscalls needed for rootless
+nesting. Override `PODMAN_SECCOMP` if needed, or refresh the file with:
 
 ```bash
 ./docker/podman/make-seccomp.sh
-echo 'PODMAN_SECCOMP=./docker/podman/seccomp.json' >> .env
 ```
 
 Compared with Docker's default seccomp profile, `docker/podman/seccomp.json` adds one `SCMP_ACT_ALLOW` rule for 17

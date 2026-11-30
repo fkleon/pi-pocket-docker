@@ -3,5 +3,3 @@
 /docker/iron-proxy-ca.crt
 # Local Iron-proxy credentials.
 /proxy-secrets.json
-# Generated Podman sidecar seccomp profile.
-/docker/podman/seccomp.json
