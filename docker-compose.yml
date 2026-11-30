@@ -1,21 +1,32 @@
 name: pi-pocket
 
-# Docker stack: uses transparent DNS interception (172.28.0.11:53 -> :80/:443).
+# Docker stack: uses transparent DNS interception (172.28.0.2:53 -> :80/:443).
 x-internal: &internal
   depends_on:
     gateway:
       condition: service_healthy
   dns:
-    - 172.28.0.11
-  networks:
-    internal:
+    - 172.28.0.2
 
 secrets:
   iron-proxy:
     file: proxy-secrets.json
 
 networks:
+  # macvlan, not a bridge. A Docker bridge gives the host an address on the
+  # sandbox subnet (the gateway, 172.28.0.1), so every host service bound to
+  # 0.0.0.0 is reachable from inside the sandbox. `internal: true` removes the
+  # default route but not that address; sshd (22), rpcbind (111) and NFS (2049)
+  # were all reachable at 172.28.0.1.
+  #
+  # With no `parent`, Docker creates a `dummy` link and uses it as the parent,
+  # which is the same as `--internal` for this driver: the host has no address
+  # on the segment, so there is nothing to reach, while the containers still
+  # reach each other. Do not set `parent` to a real interface here - that would
+  # put the sandbox on a network the host can reach.
+  # See docker/README.md, "Host isolation".
   internal:
+    driver: macvlan
     internal: true
     enable_ipv6: false
     ipam:
@@ -46,23 +57,21 @@ services:
       ca-init:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD-SHELL", "nslookup -type=A healthcheck.invalid 172.28.0.11 | awk '/^Name:/{seen=1;next} seen && /^Address:[[:space:]]*172[.]28[.]0[.]11$/{ok=1} END{exit !ok}' && wget -q -O /dev/null http://127.0.0.1:9090/healthz"]
+      test: ["CMD-SHELL", "nslookup -type=A healthcheck.invalid 172.28.0.2 | awk '/^Name:/{seen=1;next} seen && /^Address:[[:space:]]*172[.]28[.]0[.]2$/{ok=1} END{exit !ok}' && wget -q -O /dev/null http://127.0.0.1:9090/healthz"]
       interval: 10s
       timeout: 3s
       retries: 10
-    networks:
-      internal:
-        ipv4_address: 172.28.0.11
-      edge:
 
   chrome:
-    <<: *internal
     extends:
       file: docker-compose.base.yml
       service: chrome
-    networks:
-      internal:
-        ipv4_address: 172.28.0.10
+    # Runs in app's network namespace, so app reaches DevTools on
+    # 127.0.0.1:9222 without a network hop. Chromium binds every interface of
+    # that namespace, so the other sandbox containers reach the endpoint too;
+    # it has no authentication and is never published. See docker/README.md,
+    # "Chrome DevTools".
+    network_mode: "service:app"
 
   app:
     <<: *internal
@@ -74,8 +83,9 @@ services:
         condition: service_completed_successfully
       gateway:
         condition: service_healthy
-      chrome:
-        condition: service_started
+    # No dependency on chrome: chrome shares this service's network namespace,
+    # so it depends on app, and app depends on chrome would be a cycle. Pi
+    # Pocket connects to the browser when it needs it, not at startup.
 
   agent:
     <<: *internal
@@ -96,9 +106,6 @@ services:
       service: ingress
     depends_on:
       - app
-    networks:
-      - frontend
-      - internal
 
 volumes:
   ca-private:

@@ -15,6 +15,11 @@ docker compose -f docker-compose.podman.yml up --build # Podman (explicit HTTP p
 
 Then open the published address on the Docker host: <http://localhost:8787>.
 
+This page describes the stack. The development sandbox runs a separate container runtime sidecar, which this
+stack does not use; [`SIDECAR.md`](SIDECAR.md) describes it and how to keep it off the host's network. How the
+sandbox was tested from the inside, and what those results do and do not cover, is in
+[`SANDBOX-TESTING.md`](SANDBOX-TESTING.md).
+
 ## Requirements
 
 - **Docker Engine 29 or newer** (the app image uses `COPY --parents`) or **Podman** with Docker Compose (`docker compose` against `podman.sock`).
@@ -51,7 +56,7 @@ reachable from the host.
                     └─────────────┬─────────────┘
                                   │ http://app:8787
   ────────────────────────────────┼─────────────────────────────────────
-  internal · 172.28.0.0/24 · internal: true — no route out
+  internal · 172.28.0.0/24 · macvlan on a host dummy link — no host address, no route out
   ────────────────────────────────┼─────────────────────────────────────
                                   ▼
      ┌───────────────────────┐           ┌───────────────────────┐
@@ -97,21 +102,75 @@ What cannot happen:
 
 - `app`, `chrome`, and `agent` cannot reach the internet directly. They are on `internal`, which has no route out;
   their only way out is `gateway`.
-- `chrome`'s DevTools port 9222 is never published, and the endpoint has no authentication.
+- Nothing in the sandbox can reach services on the host itself. See "Host isolation" below.
+- `chrome`'s DevTools port 9222 is never published to the host, and the endpoint has no authentication: anything on
+  `internal` can drive the browser. See "Chrome DevTools" below.
 - 8787 is the only published port, and only `ingress` is on `frontend`.
+
+## Host isolation
+
+A Docker bridge puts the host itself on the sandbox subnet: the bridge gateway, `172.28.0.1`, is an address of the
+host. `internal: true` removes the default route, so nothing reaches the internet that way, but it does not remove
+that address. Every host service that listens on `0.0.0.0` is then reachable from inside the sandbox. On a TrueNAS
+host, `sshd` (22), `rpcbind` (111) and NFS (2049) were all reachable at `172.28.0.1`, while services bound to a
+specific address (web UI, SMB, iSCSI) were not.
+
+`internal` in `docker-compose.yml` is therefore a **macvlan** network instead of a bridge. With no `parent` option, Docker creates a `dummy` link and uses it as the parent; Docker documents this as equivalent to `--internal` for this driver. The host has no address on that segment, so there is nothing to reach, and the containers still reach each other. The subnet and every container address stay as they were, so `iron-proxy.yaml`, DNS interception and `NO_PROXY` are untouched.
+
+For **rootless Podman** (`docker-compose.podman.yml`), `internal` stays `driver: bridge` with `internal: true`: `netavark` does not auto-create a `dummy` parent for `macvlan` (omitting `parent` attaches to `pasta`'s tap device and leaks L2/ARP onto the LAN, while `parent: dummy0` in `--rootless-netns` fails `network create` validation). In rootless mode the bridge lives inside `--rootless-netns` where host `0.0.0.0` services are not listening; do not run `docker-compose.podman.yml` under **rootful** Podman without switching `internal` to `macvlan` on a host `dummy` link.
+
+Do not set `parent` to a real interface: that puts the sandbox on a network the host can reach, and on the LAN it would also let containers bypass `gateway`.
+
+Traffic still flows, and only the internal segment uses the dummy parent:
+
+- **Container to container** on `internal` (`app` to `gateway`, `app` to `chrome`, `ingress` to `app`) is switched in
+  software by the macvlan driver. In bridge mode it looks the destination MAC up in the port hash and calls
+  `dev_forward_skb()`, so the frame never needs the parent to have an uplink. ARP works for the same reason:
+  the request is broadcast to the siblings, and the reply is a unicast to a known port.
+- **Egress to the internet** goes from the container to `gateway` on `internal` (previous point), and `gateway`
+  forwards it out its own `edge` bridge, which is an ordinary Docker bridge with host NAT. The dummy carries none of
+  this.
+- **Ingress on 8787** is published by the host on the `frontend` bridge, where `ingress` also sits.
+
+So the dummy parent carries container-to-container frames only, which is what Docker's own driver logs as
+"Empty -o parent= limit communications to other containers inside of network".
+
+`ingress` keeps its `frontend` bridge, and that bridge is what publishes 8787; macvlan does not carry published ports. Docker Desktop does not support macvlan, and Docker does not support it in rootless mode.
+
+`tests/host-isolation.sh` checks this on a running stack: it sweeps the sandbox subnet and fails on any responder
+that is not a stack container, so it catches a host address wherever it appears.
+
+## Chrome DevTools
+
+`chrome` runs with `network_mode: "service:app"`, so both share one network namespace. `app` reaches DevTools at
+`127.0.0.1:9222` (`PI_POCKET_BROWSER_URL=http://127.0.0.1:9222`), without a network hop. `chrome` has no address or
+service-name alias of its own, and `app` no longer depends on it: `chrome` depends on `app` instead, and Pi Pocket
+connects to the browser when it needs it, not at startup.
+
+Chromium binds DevTools on every interface of that namespace, so app's sandbox address answers on 9222 as well:
+`gateway`, `ingress` and `agent` can drive the browser, and the endpoint has no authentication. That is accepted.
+The endpoint stays inside the same sandbox as those containers, it is never published to the host or the LAN, and
+the browser profile is a scratch directory in a tmpfs (`--user-data-dir=/tmp/chrome`), so it holds no durable
+credentials of its own. Do not treat 9222 as a boundary: anything that reaches the `internal` network controls the
+browser and can read the cookies of the pages Pi browsed.
+
+The shared namespace has a second effect: a compromised Chromium shares a loopback with `app` and can reach
+whatever `app` listens on locally. `app` listens on 8787 on all interfaces anyway, so the extra reach is small;
+check before adding a loopback-only listener to `app`.
 
 ## DNS, explicit proxy, and the egress allowlist
 
 Two Compose files select the egress routing mode while sharing `docker/iron-proxy.yaml`:
 
 - **`docker-compose.yml` (Docker — transparent DNS interception):** Docker's embedded DNS (`127.0.0.11`) resolves
-  Compose service names and forwards external queries to Iron-proxy at `172.28.0.11`. External A queries return
-  `172.28.0.11`, **including names not on the allowlist** (the listener is UDP-only and returns no AAAA address for
-  intercepted names). Clients connect directly to `172.28.0.11` on ports 80/443 without `HTTP_PROXY` env vars.
+  Compose service names and forwards external queries to Iron-proxy at `172.28.0.2`. External A queries return
+  `172.28.0.2`, **including names not on the allowlist** (the listener is UDP-only and returns no AAAA address for
+  intercepted names). Clients connect directly to `172.28.0.2` on ports 80/443 without `HTTP_PROXY` env vars.
 - **`docker-compose.podman.yml` (Podman — explicit HTTP proxy):** Podman's `aardvark-dns` refuses to forward external
-  DNS queries on `internal: true` networks, so `docker-compose.podman.yml` enables `IRON_PROXY_TUNNEL_LISTEN=172.28.0.11:8888`
-  on `gateway` and configures `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY`, `NODE_USE_ENV_PROXY=1`, and Chrome's
-  `--proxy-server=http://gateway:8888` so clients resolve `gateway` locally and send `CONNECT` / HTTP requests to `:8888`.
+  DNS queries on `internal: true` networks, and static IPs/`extra_hosts` entries on `internal` are shared in
+  `docker-compose.base.yml`. `docker-compose.podman.yml` enables `IRON_PROXY_TUNNEL_LISTEN=172.28.0.2:8888` on
+  `gateway` and configures `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY`, `NODE_USE_ENV_PROXY=1`, and Chrome's
+  `--proxy-server=http://gateway:8888` so clients resolve `gateway` and send `CONNECT` / HTTP requests to `:8888`.
 
 In both modes, `docker/iron-proxy.yaml` enforces the HTTP/HTTPS allowlist; an unlisted request is rejected by the
 proxy, not DNS. `gateway` itself uses the runtime's upstream resolver, not its own interception listener, so it can
@@ -289,6 +348,11 @@ sh tests/container-identities.sh
 # For Podman:
 COMPOSE_ENGINE=podman COMPOSE_FILE=docker-compose.podman.yml sh tests/container-identities.sh
 ```
+
+To check that nothing in the sandbox reaches the host while its own services still work, run
+`sh tests/host-isolation.sh` (add `COMPOSE_ENGINE=podman COMPOSE_FILE=docker-compose.podman.yml` for Podman). It
+sweeps `172.28.0.0/24` and takes about 10 seconds; [`SANDBOX-TESTING.md`](SANDBOX-TESTING.md) records the wider
+manual testing behind it.
 
 To check service-name resolution, DNS interception, allowed GitHub HTTPS, and rejected HTTP(S) requests against a
 running Docker stack (`docker-compose.yml`), run `sh tests/iron-proxy-dns.sh`. It starts the optional agent image and

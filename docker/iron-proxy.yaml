@@ -3,13 +3,13 @@
 # own upstream resolver and must not point its DNS back at this listener.
 dns:
   enabled: true
-  listen: "172.28.0.11:53"
-  proxy_ip: "172.28.0.11"
+  listen: "172.28.0.2:53"
+  proxy_ip: "172.28.0.2"
 
 proxy:
   # Intercept direct HTTP(S) via DNS interception.
-  http_listen: "172.28.0.11:80"
-  https_listen: "172.28.0.11:443"
+  http_listen: "172.28.0.2:80"
+  https_listen: "172.28.0.2:443"
   max_request_body_bytes: 33554432
 
 metrics:

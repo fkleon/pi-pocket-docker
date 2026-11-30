@@ -1,25 +1,33 @@
 name: pi-pocket
 
-# Podman stack: aardvark-dns does not forward external DNS queries on
-# internal: true networks, so clients use the explicit HTTP proxy on :8888.
+# Podman stack: clients use the explicit HTTP proxy on :8888 instead of
+# transparent DNS interception, because aardvark-dns refuses to forward
+# external DNS on internal: true networks. Static IPs and extra_hosts are
+# inherited from docker-compose.base.yml.
 x-proxy-environment: &proxy-environment
   HTTP_PROXY: http://gateway:8888
   HTTPS_PROXY: http://gateway:8888
-  NO_PROXY: "localhost,127.0.0.1,172.28.0.10,app,gateway,chrome"
+  NO_PROXY: "localhost,127.0.0.1,172.28.0.2,172.28.0.10,172.28.0.20,172.28.0.30,app,gateway,chrome,ingress,agent"
 
 x-internal: &internal
   depends_on:
     gateway:
       condition: service_healthy
-  networks:
-    internal:
 
 secrets:
   iron-proxy:
     file: proxy-secrets.json
 
 networks:
+  # Rootless Podman uses an internal bridge inside --rootless-netns rather than
+  # macvlan: netavark validates `parent` against the host netns at network
+  # creation (so a rootless dummy0 fails), and omitting `parent` attaches
+  # macvlan to pasta's tap link, leaking L2/ARP traffic onto the host LAN.
+  # In rootless Podman, the bridge lives in --rootless-netns where host
+  # services are not bound. Do NOT use this bridge driver for rootful Podman
+  # (that would expose host 0.0.0.0 services at 172.28.0.1 like Docker).
   internal:
+    driver: bridge
     internal: true
     enable_ipv6: false
     ipam:
@@ -50,26 +58,22 @@ services:
       ca-init:
         condition: service_completed_successfully
     environment:
-      IRON_PROXY_TUNNEL_LISTEN: "172.28.0.11:8888"
-    networks:
-      internal:
-        ipv4_address: 172.28.0.11
-      edge:
+      IRON_PROXY_TUNNEL_LISTEN: "172.28.0.2:8888"
 
   chrome:
-    <<: *internal
     extends:
       file: docker-compose.base.yml
       service: chrome
     environment: *proxy-environment
+    # Runs in app's network namespace: app reaches DevTools on 127.0.0.1:9222,
+    # and the other sandbox containers reach it on app's address. See
+    # docker-compose.yml and docker/README.md, "Chrome DevTools".
+    network_mode: "service:app"
     command:
       - --disable-gpu
       - --enable-unsafe-swiftshader
       - --user-data-dir=/tmp/chrome
       - --proxy-server=http://gateway:8888
-    networks:
-      internal:
-        ipv4_address: 172.28.0.10
 
   app:
     <<: *internal
@@ -84,8 +88,7 @@ services:
         condition: service_completed_successfully
       gateway:
         condition: service_healthy
-      chrome:
-        condition: service_started
+    # chrome depends on app, because it shares app's network namespace.
 
   agent:
     <<: *internal
@@ -107,9 +110,6 @@ services:
       service: ingress
     depends_on:
       - app
-    networks:
-      - frontend
-      - internal
 
 volumes:
   ca-private:
