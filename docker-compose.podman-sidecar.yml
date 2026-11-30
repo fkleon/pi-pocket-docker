@@ -114,8 +114,8 @@ services:
       SSL_CERT_FILE: /etc/iron-proxy-certs/ca-certificates.crt
       SSL_CERT_DIR: /etc/iron-proxy-certs
       CURL_CA_BUNDLE: /etc/iron-proxy-certs/ca-certificates.crt
-      HTTP_PROXY: http://gateway:8888
-      HTTPS_PROXY: http://gateway:8888
+      HTTP_PROXY: http://172.29.0.2:8888
+      HTTPS_PROXY: http://172.29.0.2:8888
       NO_PROXY: "localhost,127.0.0.1,gateway,172.29.0.2"
     command:
       - sh
