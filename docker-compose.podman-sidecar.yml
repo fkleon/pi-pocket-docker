@@ -1,4 +1,5 @@
-# Optional overlay adding a rootless Podman sidecar for rootful Docker deployments,
+# Optional overlay adding a rootless Podman sidecar for rootful Docker deployments
+# (`docker-compose.yml` only; do not combine with `docker-compose.podman.yml`),
 # allowing app and agent to run `podman` / `docker` commands without mounting the host socket.
 #
 #   docker compose -f docker-compose.yml -f docker-compose.podman-sidecar.yml up -d --build
@@ -6,11 +7,24 @@
 # Uses the pinned ./docker/podman/seccomp.json profile by default (override with PODMAN_SECCOMP
 # in .env, or refresh via ./docker/podman/make-seccomp.sh).
 
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 networks:
   # Isolates inner containers from app, chrome, and ingress; only gateway and podman join.
+  # macvlan without `parent` (matching `internal` in docker-compose.yml) creates an
+  # isolated dummy link with no host IP on the segment, so pasta-backed inner containers
+  # cannot reach host 0.0.0.0 services.
   sandbox:
+    driver: macvlan
     internal: true
     enable_ipv6: false
+    ipam:
+      config:
+        - subnet: 172.29.0.0/24
 
 configs:
   podman_containers_conf:
@@ -25,9 +39,10 @@ volumes:
 services:
   gateway:
     environment:
-      IRON_PROXY_TUNNEL_LISTEN: ":8888"
+      IRON_PROXY_TUNNEL_LISTEN: "172.29.0.2:8888"
     networks:
-      sandbox: {}
+      sandbox:
+        ipv4_address: 172.29.0.2
 
   # One-shot: prepare the volumes for the uid split. The sidecar runs as its own
   # uid, and app/agent reach its socket through APP_GID instead of owning it.
@@ -61,6 +76,7 @@ services:
       - podman-sock:/vol/podman-sock
     mem_limit: 16m
     restart: "no"
+    logging: *default-logging
 
   podman:
     build:
@@ -99,7 +115,7 @@ services:
       CURL_CA_BUNDLE: /etc/iron-proxy-certs/ca-certificates.crt
       HTTP_PROXY: http://gateway:8888
       HTTPS_PROXY: http://gateway:8888
-      NO_PROXY: "localhost,127.0.0.1,gateway"
+      NO_PROXY: "localhost,127.0.0.1,gateway,172.29.0.2"
     command:
       - sh
       - -c
@@ -136,8 +152,10 @@ services:
     cpus: 2.0
     pids_limit: 2048
     restart: unless-stopped
+    logging: *default-logging
     networks:
-      sandbox: {}
+      sandbox:
+        ipv4_address: 172.29.0.10
 
   app:
     depends_on:
