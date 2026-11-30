@@ -39,7 +39,7 @@ RUN test "$APP_UID" -gt 0 && test "$APP_GID" -gt 0 \
  && mkdir -p /home/user/.pi /home/user/.pi-pocket /workspace \
  && chown -R user:user /home/user /workspace \
  && chmod 700 /home/user \
- && chmod 2770 /workspace
+ && chmod 755 /workspace
 
 ENV HOME=/home/user
 USER user:user

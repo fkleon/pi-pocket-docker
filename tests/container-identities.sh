@@ -18,6 +18,9 @@ app_gid=$(compose exec -T app id -g | tr -d '\r\n')
 agent_uid=$(compose --profile agent run --rm --no-deps --entrypoint id agent -u | tr -d '\r\n')
 agent_gid=$(compose --profile agent run --rm --no-deps --entrypoint id agent -g | tr -d '\r\n')
 [ "$app_uid:$app_gid" = "$agent_uid:$agent_gid" ]
+chrome_uid=$(compose exec -T chrome id -u | tr -d '\r\n')
+chrome_gid=$(compose exec -T chrome id -g | tr -d '\r\n')
+[ "$app_uid:$app_gid" = "$chrome_uid:$chrome_gid" ]
 gateway_uid=$(compose exec -T gateway id -u | tr -d '\r\n')
 ca_uid=$(compose run --rm --no-deps --entrypoint id ca-init -u | tr -d '\r\n')
 [ "$gateway_uid" = "$ca_uid" ]
@@ -26,10 +29,10 @@ compose exec -T gateway sh -eu -c 'test -r /run/iron-proxy/ca.key; test -r /run/
 compose exec -T app sh -eu -c 'test ! -e /run/iron-proxy/ca.key; test ! -e /run/secrets/iron-proxy'
 compose exec -T chrome sh -eu -c 'test ! -e /run/iron-proxy/ca.key; test ! -e /run/secrets/iron-proxy; test -w "$HOME/.local/share/pki/nssdb"'
 
-# Test actual workspace group access, including app-created directories/files.
+# Test shared workspace access and chrome read-only mount enforcement.
 name=.identity-test-$$
 trap 'compose exec -T app rm -rf "/workspace/$name" >/dev/null 2>&1 || :' EXIT HUP INT TERM
-compose exec -T app sh -eu -c 'umask 002; mkdir "$1"; echo workspace-test > "$1/file"' sh "/workspace/$name"
+compose exec -T app sh -eu -c 'mkdir "$1"; echo workspace-test > "$1/file"' sh "/workspace/$name"
 compose exec -T chrome sh -eu -c 'test -r "$1/file"; test ! -w "$1/file"' sh "/workspace/$name"
 compose --profile agent run --rm --no-deps --entrypoint /bin/sh agent -eu -c 'test -w "$1/file"' sh "/workspace/$name"
 echo 'Container identity and shared-volume tests passed.'

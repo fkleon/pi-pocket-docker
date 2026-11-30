@@ -142,15 +142,12 @@ services:
       context: ./docker
       dockerfile: chrome.Dockerfile
       args:
-        APP_UID: 10002
-        APP_GID: 10002
+        APP_UID: ${APP_UID:-10001}
+        APP_GID: ${APP_GID:-10001}
     image: local/pi-pocket-chrome:latest
     depends_on:
       gateway:
         condition: service_healthy
-    # The browser can read group-readable files in the read-only workspace.
-    group_add:
-      - "${APP_GID:-10001}"
     # Run with init to reap zombie processes
     init: true
     environment:
@@ -160,8 +157,8 @@ services:
       - --user-data-dir=/home/user/chrome
       - --proxy-server=http://gateway:8888
     tmpfs:
-      - /home/user/chrome:rw,noexec,nosuid,size=256m,uid=10002,gid=10002,mode=0700
-      - /var/cache/fontconfig:rw,noexec,nosuid,size=128m,uid=10002,gid=10002,mode=0700
+      - /home/user/chrome:rw,noexec,nosuid,size=256m,uid=${APP_UID:-10001},gid=${APP_GID:-10001},mode=0700
+      - /var/cache/fontconfig:rw,noexec,nosuid,size=128m,uid=${APP_UID:-10001},gid=${APP_GID:-10001},mode=0700
     mem_limit: 2g
     cpus: 1.0
     shm_size: 1g
@@ -187,7 +184,6 @@ services:
     image: local/pi-pocket:${PI_POCKET_VERSION:-latest}
     environment:
       <<: *internal-environment
-      UMASK: 0002
       # Egress config
       NODE_USE_ENV_PROXY: 1
       NODE_OPTIONS: "--use-system-ca"
@@ -242,7 +238,6 @@ services:
     tty: true
     environment:
       <<: *internal-environment
-      UMASK: 0002
       # Agent config
       PI_CODING_AGENT_DIR: /home/user/.pi/agent
       # API keys and credentials

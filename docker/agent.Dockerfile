@@ -30,7 +30,7 @@ RUN mkdir /opt/pi-coding-agent && \
     useradd --uid "$APP_UID" --gid user --home-dir /home/user --no-create-home --shell /bin/bash user && \
     mkdir -p /home/user/.pi /workspace && \
     chown -R user:user /home/user /workspace && \
-    chmod 700 /home/user && chmod 2770 /workspace
+    chmod 700 /home/user && chmod 755 /workspace
 
 USER user:user
 
