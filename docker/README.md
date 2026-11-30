@@ -1,8 +1,8 @@
 # Running Pi Pocket with Docker Compose
 
 `docker-compose.yml` (for Docker, using transparent DNS interception) and `docker-compose.podman.yml` (for Podman,
-using an explicit HTTP/HTTPS proxy on `:8888`) at the repository root run Pi Pocket with a browser of its own and
-gate every outbound request through an allowlist. The app runs unprivileged on a read-only root filesystem, with a
+using an explicit HTTP/HTTPS proxy on `:8888`) extend `docker-compose.base.yml` at the repository root to run Pi
+Pocket with a browser of its own and gate every outbound request through an allowlist. The app runs unprivileged on a read-only root filesystem, with a
 separate browser. Only the reverse proxy is reachable from outside. A one-shot initializer generates the egress CA on
 first startup and shares its public trust store through a named volume.
 
