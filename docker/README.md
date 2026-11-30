@@ -315,9 +315,9 @@ The sidecar does not run as `APP_UID`. It runs as `PODMAN_UID` (default `10002`,
 ```
 
 `podman-init` sets directory ownership and the `setgid` bit on every start (`FSETID` keeps `2770` when `APP_GID`
-differs from `0`), the image bakes the uid and keeps `APP_GID` as a supplementary group, and `systemd-socket-activate`
-binds the socket under `umask 007` before passing it to `podman system service` (which would otherwise force `0600`).
-Set `PODMAN_UID` / `PODMAN_GID` in `.env` to move
+differs from `0`), the image bakes the uid and keeps `APP_GID` as a supplementary group, and `docker/podman/entrypoint.sh`
+ensures `/run/podman/podman.sock` gets group `APP_GID` and mode `0660` once `podman system service` binds it
+(since `podman system service` forces `0600` regardless of `umask`). Set `PODMAN_UID` / `PODMAN_GID` in `.env` to move
 the sidecar to another uid — do not set them to `APP_UID`/`APP_GID` (`10001`) or `10003` (`gateway`/`ca-init`), and
 note that changing `PODMAN_UID` after pulling images does not re-chown existing layers inside `podman-storage`.
 

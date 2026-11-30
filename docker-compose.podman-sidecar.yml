@@ -117,12 +117,7 @@ services:
       HTTP_PROXY: http://172.29.0.2:8888
       HTTPS_PROXY: http://172.29.0.2:8888
       NO_PROXY: "localhost,127.0.0.1,gateway,172.29.0.2"
-    command:
-      - sh
-      - -c
-      # Use systemd socket activation so umask 007 and /run/podman's setgid bit
-      # apply directly (`podman system service` forces 0600 on unix:// URIs).
-      - rm -f /run/podman/podman.sock && umask 007 && exec systemd-socket-activate -l /run/podman/podman.sock podman system service --time=0
+      SOCKET_GROUP: ${APP_GID:-10001}
     configs:
       - source: podman_containers_conf
         target: /etc/containers/containers.conf
