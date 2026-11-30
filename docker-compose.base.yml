@@ -143,10 +143,6 @@ services:
       - --disable-gpu
       - --enable-unsafe-swiftshader
       - --user-data-dir=/tmp/chrome
-      # DevTools listens on loopback only. The port is reached through a
-      # shared network namespace, not over a Docker network, so no other
-      # service can connect to it. See docker/README.md, "Chrome DevTools".
-      - --remote-debugging-address=127.0.0.1
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=256m
       - /var/cache/fontconfig:rw,noexec,nosuid,size=128m

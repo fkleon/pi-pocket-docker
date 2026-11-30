@@ -66,10 +66,11 @@ services:
     extends:
       file: docker-compose.base.yml
       service: chrome
-    # Runs in app's network namespace, so its DevTools port stays on 127.0.0.1
-    # where only app can reach it. A Docker network cannot express this: the
-    # gateway must share a segment with chrome for egress, and networks allow
-    # traffic in both directions. See docker/README.md, "Chrome DevTools".
+    # Runs in app's network namespace, so app reaches DevTools on
+    # 127.0.0.1:9222 without a network hop. Chromium binds every interface of
+    # that namespace, so the other sandbox containers reach the endpoint too;
+    # it has no authentication and is never published. See docker/README.md,
+    # "Chrome DevTools".
     network_mode: "service:app"
 
   app:

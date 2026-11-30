@@ -101,7 +101,8 @@ What cannot happen:
 - `app`, `chrome`, and `agent` cannot reach the internet directly. They are on `internal`, which has no route out;
   their only way out is `gateway`.
 - Nothing in the sandbox can reach services on the host itself. See "Host isolation" below.
-- `chrome`'s DevTools port 9222 is never published, and the endpoint has no authentication.
+- `chrome`'s DevTools port 9222 is never published to the host, and the endpoint has no authentication: anything on
+  `internal` can drive the browser. See "Chrome DevTools" below.
 - 8787 is the only published port, and only `ingress` is on `frontend`.
 
 ## Host isolation
@@ -132,22 +133,24 @@ So the dummy parent carries container-to-container frames only, which is what Do
 
 `ingress` keeps its `frontend` bridge, and that bridge is what publishes 8787; macvlan does not carry published ports. Docker Desktop does not support macvlan, and Docker does not support it in rootless mode.
 
+
 ## Chrome DevTools
 
-`chrome` runs with `network_mode: "service:app"`, so both share one network namespace, and Chromium listens for
-DevTools on `127.0.0.1:9222` only. `app` reaches it there (`PI_POCKET_BROWSER_URL=http://127.0.0.1:9222`).
-`gateway`, `ingress` and `agent` are in other namespaces and cannot connect to it at all.
+`chrome` runs with `network_mode: "service:app"`, so both share one network namespace. `app` reaches DevTools at
+`127.0.0.1:9222` (`PI_POCKET_BROWSER_URL=http://127.0.0.1:9222`), without a network hop. `chrome` has no address or
+service-name alias of its own, and `app` no longer depends on it: `chrome` depends on `app` instead, and Pi Pocket
+connects to the browser when it needs it, not at startup.
 
-This is deliberate. A Docker network cannot express "app may reach 9222, gateway may not": the gateway has to share
-a segment with `chrome`, because Chrome sends every request through it, and a Docker network carries traffic in both
-directions. Binding DevTools to loopback removes the port from every shared segment instead.
+Chromium binds DevTools on every interface of that namespace, so app's sandbox address answers on 9222 as well:
+`gateway`, `ingress` and `agent` can drive the browser, and the endpoint has no authentication. That is accepted.
+The endpoint stays inside the same sandbox as those containers, it is never published to the host or the LAN, and
+the browser profile is a scratch directory in a tmpfs (`--user-data-dir=/tmp/chrome`), so it holds no durable
+credentials of its own. Do not treat 9222 as a boundary: anything that reaches the `internal` network controls the
+browser and can read the cookies of the pages Pi browsed.
 
-The cost is that a compromised Chromium shares a loopback with `app`, so it can reach whatever `app` listens on
-locally. `app` listens on 8787 on all interfaces anyway, so the extra reach is small; check before adding a
-loopback-only listener to `app`.
-
-`chrome` no longer has an address of its own, so it has no service-name alias, and `app` no longer depends on it:
-`chrome` depends on `app` instead. Pi Pocket connects to the browser when it needs it, not at startup.
+The shared namespace has a second effect: a compromised Chromium shares a loopback with `app` and can reach
+whatever `app` listens on locally. `app` listens on 8787 on all interfaces anyway, so the extra reach is small;
+check before adding a loopback-only listener to `app`.
 
 ## DNS, explicit proxy, and the egress allowlist
 
