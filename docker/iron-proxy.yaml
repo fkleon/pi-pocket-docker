@@ -7,10 +7,9 @@ dns:
   proxy_ip: "172.28.0.11"
 
 proxy:
-  # Intercept direct HTTP(S) as well as clients using the explicit proxy.
+  # Intercept direct HTTP(S) via DNS interception.
   http_listen: "172.28.0.11:80"
   https_listen: "172.28.0.11:443"
-  tunnel_listen: ":8888"
   max_request_body_bytes: 1048576
 
 tls:

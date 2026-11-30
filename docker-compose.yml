@@ -31,13 +31,6 @@ x-hardened: &hardened # Read-only root filesystem
   restart: unless-stopped
   environment: *ca-environment
 
-# Shared proxy environment for internal services with custom environment values.
-x-internal-environment: &internal-environment
-  <<: *ca-environment
-  HTTP_PROXY: http://gateway:8888
-  HTTPS_PROXY: http://gateway:8888
-  NO_PROXY: "localhost,127.0.0.1,172.28.0.10,app,gateway,chrome"
-
 # Internal service configuration template
 x-internal: &internal
   depends_on:
@@ -146,12 +139,9 @@ services:
         condition: service_healthy
     # Run with init to reap zombie processes
     init: true
-    environment:
-      <<: *internal-environment
     command:
       - --disable-gpu
       - --user-data-dir=/home/user/chrome
-      - --proxy-server=http://gateway:8888
     tmpfs:
       - /home/user/chrome:rw,noexec,nosuid,size=256m,uid=${APP_UID:-10001},gid=${APP_GID:-10001},mode=0700
       - /var/cache/fontconfig:rw,noexec,nosuid,size=128m,uid=${APP_UID:-10001},gid=${APP_GID:-10001},mode=0700
@@ -179,9 +169,8 @@ services:
         APP_GID: ${APP_GID:-10001}
     image: local/pi-pocket:${PI_POCKET_VERSION:-latest}
     environment:
-      <<: *internal-environment
+      <<: *ca-environment
       # Egress config
-      NODE_USE_ENV_PROXY: 1
       NODE_OPTIONS: "--use-system-ca"
       # App config
       PI_POCKET_BROWSER_URL: http://chrome:9222
@@ -233,7 +222,7 @@ services:
     stdin_open: true
     tty: true
     environment:
-      <<: *internal-environment
+      <<: *ca-environment
       # Agent config
       PI_CODING_AGENT_DIR: /home/user/.pi/agent
       # API keys and credentials

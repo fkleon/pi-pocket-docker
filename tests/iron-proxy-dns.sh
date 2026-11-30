@@ -15,11 +15,9 @@ docker compose --profile agent run --rm --no-deps --entrypoint /bin/sh agent -eu
   done
   [ "$(getent ahostsv4 example.com | awk "NR==1 {print \$1}")" = 172.28.0.11 ]
 
-  # Direct HTTPS via DNS interception and explicit HTTPS proxying must work;
-  # unlisted direct and explicitly proxied requests must be rejected.
-  curl --noproxy "*" --fail --silent --show-error --max-time 30 -o /dev/null https://github.com/
-  curl --proxy http://gateway:8888 --fail --silent --show-error --max-time 30 -o /dev/null https://github.com/
-  [ "$(curl --noproxy "*" --silent --show-error --max-time 15 -o /dev/null -w "%{http_code}" https://example.com/)" = 403 ]
-  [ "$(curl --proxy http://gateway:8888 --silent --show-error --max-time 15 -o /dev/null -w "%{http_code}" http://example.com/)" = 403 ]
+  # Direct HTTPS via DNS interception must work; unlisted requests must be rejected.
+  curl --fail --silent --show-error --max-time 30 -o /dev/null https://github.com/
+  [ "$(curl --silent --show-error --max-time 15 -o /dev/null -w "%{http_code}" https://example.com/)" = 403 ]
+  [ "$(curl --silent --show-error --max-time 15 -o /dev/null -w "%{http_code}" http://example.com/)" = 403 ]
   echo "Iron-proxy DNS and egress integration tests passed."
 '
