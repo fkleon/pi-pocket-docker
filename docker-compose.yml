@@ -140,6 +140,7 @@ services:
     environment: *ca-environment
     command:
       - --disable-gpu
+      - --enable-unsafe-swiftshader
       - --user-data-dir=/tmp/chrome
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=256m
