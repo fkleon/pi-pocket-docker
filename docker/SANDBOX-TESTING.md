@@ -112,8 +112,9 @@ through the gateway. Not the host, not the LAN, not the internet.
 
 ## What this does not prove
 
-- **The Podman file was not run.** `docker-compose.podman.yml` uses `extra_hosts` and the explicit proxy on 8888.
-  The regression test covers it (`COMPOSE_ENGINE=podman COMPOSE_FILE=...`), but only the Docker file was exercised.
+- **Rootful Podman was not tested.** `docker-compose.podman.yml` uses an `internal: true` `bridge` inside
+  `--rootless-netns` (where host `0.0.0.0` services are not listening) and `extra_hosts` with the explicit proxy on
+  8888. Rootful Podman with `bridge` would expose the host at `172.28.0.1` like Docker.
 - **Not tested on Docker Desktop or rootless Docker**, which do not support macvlan.
 - **An allowlisted name that resolves to a private address is still a path to that address** through the proxy, as
   the README says. Whether the local Git host in the default allowlist resolves to a LAN address was not

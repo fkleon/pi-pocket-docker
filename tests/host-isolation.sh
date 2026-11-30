@@ -16,23 +16,28 @@ set -eu
 engine=${COMPOSE_ENGINE:-docker}
 file=${COMPOSE_FILE:-docker-compose.yml}
 
-"$engine" compose -f "$file" exec -T app node <<'JS'
+"$engine" compose -f "$file" exec -T app env "COMPOSE_ENGINE=$engine" node <<'JS'
 const net = require('node:net');
 
-// Ports a host service would answer on, plus the Docker API. A macvlan
-// segment has no host, so nothing answers on any of them.
+// Ports a host service would answer on, plus the Docker API. On Docker
+// macvlan there is no host on the segment, so nothing answers at all. On
+// rootless Podman's internal bridge, 172.28.0.1 is the --rootless-netns
+// bridge interface, so closed ports reply ECONNREFUSED ('refused') while any
+// 'open' port (or any responder elsewhere in the subnet) still fails.
 const HOST_PORTS = [22, 111, 2049, 2375];
 const TIMEOUT = 700;
 const CONCURRENCY = 64;
 
+const BRIDGE_GW_IP = '172.28.0.1';
 const GATEWAY_IP = '172.28.0.2';
 const APP_IP = '172.28.0.10';
 const STACK_IPS = new Set([
-  GATEWAY_IP,   // gateway
-  APP_IP,       // app (+ chrome, shared network namespace)
+  GATEWAY_IP,    // gateway
+  APP_IP,        // app (+ chrome, shared network namespace)
   '172.28.0.20', // ingress
   '172.28.0.30', // agent
 ]);
+const allowBridgeGwRefused = process.env.COMPOSE_ENGINE === 'podman';
 
 // 'open' or 'refused' both mean a host answered: 'refused' is its RST.
 function answer(host, port, timeout = TIMEOUT) {
@@ -56,7 +61,13 @@ function answer(host, port, timeout = TIMEOUT) {
       const host = targets[next++];
       for (const port of HOST_PORTS) {
         const state = await answer(host, port);
-        if (state) { responders.push({ host, port, state }); break; }
+        if (!state) continue;
+        if (allowBridgeGwRefused && host === BRIDGE_GW_IP && state === 'refused') {
+          // Keep checking the remaining ports on 172.28.0.1 so an open service is still caught.
+          continue;
+        }
+        responders.push({ host, port, state });
+        break;
       }
     }
   };
@@ -85,13 +96,14 @@ function answer(host, port, timeout = TIMEOUT) {
 
   // The gateway's proxy port depends on the Compose file: 80/443 for DNS
   // interception, 8888 for the explicit proxy.
+  const proxyPorts = process.env.COMPOSE_ENGINE === 'podman' ? [8888] : [80, 443];
   let proxy = null;
-  for (const port of [80, 443, 8888]) {
+  for (const port of proxyPorts) {
     const state = await answer(GATEWAY_IP, port, 2000);
     if (state === 'open') { proxy = port; break; }
   }
   if (!proxy) {
-    console.error(`FAIL: the egress gateway does not answer on ${GATEWAY_IP} (tried 80, 443, 8888)`);
+    console.error(`FAIL: the egress gateway does not answer on ${GATEWAY_IP} (tried ${proxyPorts.join(', ')})`);
     process.exitCode = 1;
   } else {
     console.log(`gateway     ${GATEWAY_IP}:${proxy}`);

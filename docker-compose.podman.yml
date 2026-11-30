@@ -1,9 +1,9 @@
 name: pi-pocket
 
 # Podman stack: clients use the explicit HTTP proxy on :8888 instead of
-# transparent DNS interception, because aardvark-dns does not run on macvlan
-# networks (and refuses to forward external DNS on internal networks).
-# Static IPs and extra_hosts are inherited from docker-compose.base.yml.
+# transparent DNS interception, because aardvark-dns refuses to forward
+# external DNS on internal: true networks. Static IPs and extra_hosts are
+# inherited from docker-compose.base.yml.
 x-proxy-environment: &proxy-environment
   HTTP_PROXY: http://gateway:8888
   HTTPS_PROXY: http://gateway:8888
@@ -19,12 +19,15 @@ secrets:
     file: proxy-secrets.json
 
 networks:
-  # macvlan, not a bridge: see the comment in docker-compose.yml. A bridge
-  # puts the host at 172.28.0.1 on the sandbox subnet, which makes host
-  # services reachable from inside the sandbox. No `parent` on purpose: Docker
-  # then creates a `dummy` link, so the host has no address on the segment.
+  # Rootless Podman uses an internal bridge inside --rootless-netns rather than
+  # macvlan: netavark validates `parent` against the host netns at network
+  # creation (so a rootless dummy0 fails), and omitting `parent` attaches
+  # macvlan to pasta's tap link, leaking L2/ARP traffic onto the host LAN.
+  # In rootless Podman, the bridge lives in --rootless-netns where host
+  # services are not bound. Do NOT use this bridge driver for rootful Podman
+  # (that would expose host 0.0.0.0 services at 172.28.0.1 like Docker).
   internal:
-    driver: macvlan
+    driver: bridge
     internal: true
     enable_ipv6: false
     ipam:

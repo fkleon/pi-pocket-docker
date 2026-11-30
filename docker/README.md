@@ -115,7 +115,9 @@ that address. Every host service that listens on `0.0.0.0` is then reachable fro
 host, `sshd` (22), `rpcbind` (111) and NFS (2049) were all reachable at `172.28.0.1`, while services bound to a
 specific address (web UI, SMB, iSCSI) were not.
 
-`internal` is therefore a **macvlan** network instead of a bridge. With no `parent` option, Docker creates a `dummy` link and uses it as the parent; Docker documents this as equivalent to `--internal` for this driver. The host has no address on that segment, so there is nothing to reach, and the containers still reach each other. The subnet and every container address stay as they were, so `iron-proxy.yaml`, DNS interception and `NO_PROXY` are untouched.
+`internal` in `docker-compose.yml` is therefore a **macvlan** network instead of a bridge. With no `parent` option, Docker creates a `dummy` link and uses it as the parent; Docker documents this as equivalent to `--internal` for this driver. The host has no address on that segment, so there is nothing to reach, and the containers still reach each other. The subnet and every container address stay as they were, so `iron-proxy.yaml`, DNS interception and `NO_PROXY` are untouched.
+
+For **rootless Podman** (`docker-compose.podman.yml`), `internal` stays `driver: bridge` with `internal: true`: `netavark` does not auto-create a `dummy` parent for `macvlan` (omitting `parent` attaches to `pasta`'s tap device and leaks L2/ARP onto the LAN, while `parent: dummy0` in `--rootless-netns` fails `network create` validation). In rootless mode the bridge lives inside `--rootless-netns` where host `0.0.0.0` services are not listening; do not run `docker-compose.podman.yml` under **rootful** Podman without switching `internal` to `macvlan` on a host `dummy` link.
 
 Do not set `parent` to a real interface: that puts the sandbox on a network the host can reach, and on the LAN it would also let containers bypass `gateway`.
 
@@ -164,12 +166,11 @@ Two Compose files select the egress routing mode while sharing `docker/iron-prox
   Compose service names and forwards external queries to Iron-proxy at `172.28.0.2`. External A queries return
   `172.28.0.2`, **including names not on the allowlist** (the listener is UDP-only and returns no AAAA address for
   intercepted names). Clients connect directly to `172.28.0.2` on ports 80/443 without `HTTP_PROXY` env vars.
-- **`docker-compose.podman.yml` (Podman — explicit HTTP proxy):** Podman's `aardvark-dns` does not run on
-  `macvlan` networks (and refuses to forward external DNS queries on a container-only network), so static IPs and
-  `extra_hosts` entries on `internal` are shared in `docker-compose.base.yml`. `docker-compose.podman.yml` enables
-  `IRON_PROXY_TUNNEL_LISTEN=172.28.0.2:8888` on `gateway` and configures `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY`,
-  `NODE_USE_ENV_PROXY=1`, and Chrome's `--proxy-server=http://gateway:8888` so clients resolve `gateway` via
-  `/etc/hosts` and send `CONNECT` / HTTP requests to `:8888`.
+- **`docker-compose.podman.yml` (Podman — explicit HTTP proxy):** Podman's `aardvark-dns` refuses to forward external
+  DNS queries on `internal: true` networks, and static IPs/`extra_hosts` entries on `internal` are shared in
+  `docker-compose.base.yml`. `docker-compose.podman.yml` enables `IRON_PROXY_TUNNEL_LISTEN=172.28.0.2:8888` on
+  `gateway` and configures `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY`, `NODE_USE_ENV_PROXY=1`, and Chrome's
+  `--proxy-server=http://gateway:8888` so clients resolve `gateway` and send `CONNECT` / HTTP requests to `:8888`.
 
 In both modes, `docker/iron-proxy.yaml` enforces the HTTP/HTTPS allowlist; an unlisted request is rejected by the
 proxy, not DNS. `gateway` itself uses the runtime's upstream resolver, not its own interception listener, so it can
