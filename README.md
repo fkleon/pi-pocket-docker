@@ -27,8 +27,8 @@ cp proxy-secrets.example.json proxy-secrets.json
 
 Open <http://localhost:8787> on the Docker host.
 
-To run the optional Pi CLI container with the same sign-ins and
-workspace, use `docker compose --profile agent run --build --rm agent`.
+To run the optional Pi CLI container with the same sign-ins and workspace, use
+`docker compose --profile agent run --build --rm agent` (or add `-f docker-compose.podman.yml` for Podman).
 
 See [docker/README.md](docker/README.md)
 for requirements, network layout, allowlist configuration, persistent volumes, and operations.
