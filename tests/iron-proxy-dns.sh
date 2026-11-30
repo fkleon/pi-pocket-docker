@@ -6,14 +6,14 @@ set -eu
 docker compose --profile agent run --rm --no-deps --entrypoint /bin/sh agent -eu -c '
   # Runtime DNS must still resolve service names, while the gateway intercepts
   # both allowed and unlisted external names.
-  getent ahostsv4 gateway | grep -q "^172[.]28[.]0[.]11 "
+  getent ahostsv4 gateway | grep -q "^172[.]28[.]0[.]2 "
   getent ahostsv4 chrome | grep -q "^172[.]28[.]0[.]10 "
   getent ahostsv4 app >/dev/null
   for host in github.com example.com; do
-    [ "$(dig +time=2 +tries=1 +short @172.28.0.11 "$host" A)" = 172.28.0.11 ]
-    [ "$(dig +time=2 +tries=1 +short @172.28.0.11 "$host" AAAA)" = "" ]
+    [ "$(dig +time=2 +tries=1 +short @172.28.0.2 "$host" A)" = 172.28.0.2 ]
+    [ "$(dig +time=2 +tries=1 +short @172.28.0.2 "$host" AAAA)" = "" ]
   done
-  [ "$(getent ahostsv4 example.com | awk "NR==1 {print \$1}")" = 172.28.0.11 ]
+  [ "$(getent ahostsv4 example.com | awk "NR==1 {print \$1}")" = 172.28.0.2 ]
 
   # Direct HTTPS via DNS interception must work; unlisted requests must be rejected.
   curl --fail --silent --show-error --max-time 30 -o /dev/null https://github.com/

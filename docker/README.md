@@ -154,13 +154,15 @@ loopback-only listener to `app`.
 Two Compose files select the egress routing mode while sharing `docker/iron-proxy.yaml`:
 
 - **`docker-compose.yml` (Docker — transparent DNS interception):** Docker's embedded DNS (`127.0.0.11`) resolves
-  Compose service names and forwards external queries to Iron-proxy at `172.28.0.11`. External A queries return
-  `172.28.0.11`, **including names not on the allowlist** (the listener is UDP-only and returns no AAAA address for
-  intercepted names). Clients connect directly to `172.28.0.11` on ports 80/443 without `HTTP_PROXY` env vars.
-- **`docker-compose.podman.yml` (Podman — explicit HTTP proxy):** Podman's `aardvark-dns` refuses to forward external
-  DNS queries on a container-only network, so `docker-compose.podman.yml` enables `IRON_PROXY_TUNNEL_LISTEN=172.28.0.11:8888`
-  on `gateway` and configures `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY`, `NODE_USE_ENV_PROXY=1`, and Chrome's
-  `--proxy-server=http://gateway:8888` so clients resolve `gateway` locally and send `CONNECT` / HTTP requests to `:8888`.
+  Compose service names and forwards external queries to Iron-proxy at `172.28.0.2`. External A queries return
+  `172.28.0.2`, **including names not on the allowlist** (the listener is UDP-only and returns no AAAA address for
+  intercepted names). Clients connect directly to `172.28.0.2` on ports 80/443 without `HTTP_PROXY` env vars.
+- **`docker-compose.podman.yml` (Podman — explicit HTTP proxy):** Podman's `aardvark-dns` does not run on
+  `macvlan` networks (and refuses to forward external DNS queries on a container-only network), so static IPs and
+  `extra_hosts` entries on `internal` are shared in `docker-compose.base.yml`. `docker-compose.podman.yml` enables
+  `IRON_PROXY_TUNNEL_LISTEN=172.28.0.2:8888` on `gateway` and configures `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY`,
+  `NODE_USE_ENV_PROXY=1`, and Chrome's `--proxy-server=http://gateway:8888` so clients resolve `gateway` via
+  `/etc/hosts` and send `CONNECT` / HTTP requests to `:8888`.
 
 In both modes, `docker/iron-proxy.yaml` enforces the HTTP/HTTPS allowlist; an unlisted request is rejected by the
 proxy, not DNS. `gateway` itself uses the runtime's upstream resolver, not its own interception listener, so it can

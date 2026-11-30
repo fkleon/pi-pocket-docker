@@ -30,7 +30,7 @@ const mustNotReach = [
 ];
 
 const mustReach = [
-  ['172.28.0.11', 443],  // gateway, TLS interception listener
+  ['172.28.0.2', 443],  // gateway, TLS interception listener
   ['172.28.0.10', 9222], // chrome, DevTools
 ];
 

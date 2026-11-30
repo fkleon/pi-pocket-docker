@@ -1,19 +1,18 @@
 name: pi-pocket
 
 # Podman stack: clients use the explicit HTTP proxy on :8888 instead of
-# transparent DNS interception, because aardvark-dns does not forward external
-# DNS queries on a container-only network.
+# transparent DNS interception, because aardvark-dns does not run on macvlan
+# networks (and refuses to forward external DNS on internal networks).
+# Static IPs and extra_hosts are inherited from docker-compose.base.yml.
 x-proxy-environment: &proxy-environment
   HTTP_PROXY: http://gateway:8888
   HTTPS_PROXY: http://gateway:8888
-  NO_PROXY: "localhost,127.0.0.1,172.28.0.10,app,gateway,chrome"
+  NO_PROXY: "localhost,127.0.0.1,172.28.0.2,172.28.0.10,172.28.0.20,172.28.0.30,app,gateway,chrome,ingress,agent"
 
 x-internal: &internal
   depends_on:
     gateway:
       condition: service_healthy
-  networks:
-    internal:
 
 secrets:
   iron-proxy:
@@ -56,11 +55,7 @@ services:
       ca-init:
         condition: service_completed_successfully
     environment:
-      IRON_PROXY_TUNNEL_LISTEN: "172.28.0.11:8888"
-    networks:
-      internal:
-        ipv4_address: 172.28.0.11
-      edge:
+      IRON_PROXY_TUNNEL_LISTEN: "172.28.0.2:8888"
 
   chrome:
     extends:
@@ -113,9 +108,6 @@ services:
       service: ingress
     depends_on:
       - app
-    networks:
-      - frontend
-      - internal
 
 volumes:
   ca-private:
