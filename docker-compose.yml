@@ -94,24 +94,6 @@ services:
       - ca-private:/ca-private
       - ca-public:/ca-public
 
-  # Own the named workspace before Chrome can mount it read-only. App and
-  # agent use the same build-time UID/GID; this service never mounts host binds.
-  workspace-init:
-    build:
-      context: ./docker
-      dockerfile: workspace-init.Dockerfile
-    image: local/pi-pocket-workspace-init:latest
-    user: ${APP_UID:-10001}:${APP_GID:-10001}
-    network_mode: none
-    read_only: true
-    cap_drop: [ALL]
-    cap_add: [CHOWN]
-    security_opt:
-      - no-new-privileges=true
-    restart: "no"
-    volumes:
-      - pi-workspace:/workspace
-
   # The internal gateway service that handles egress through iron-proxy.
   # Its CA key is available only here; domain policy lives in iron-proxy.yaml.
   gateway:
@@ -166,8 +148,6 @@ services:
     depends_on:
       gateway:
         condition: service_healthy
-      workspace-init:
-        condition: service_completed_successfully
     # The browser can read group-readable files in the read-only workspace.
     group_add:
       - "${APP_GID:-10001}"
@@ -232,8 +212,6 @@ services:
         condition: service_completed_successfully
       gateway:
         condition: service_healthy
-      workspace-init:
-        condition: service_completed_successfully
       chrome:
         condition: service_started
     expose:
@@ -278,8 +256,6 @@ services:
         condition: service_completed_successfully
       gateway:
         condition: service_healthy
-      workspace-init:
-        condition: service_completed_successfully
     volumes:
       - *ca-certs
       - pi-home:/home/user

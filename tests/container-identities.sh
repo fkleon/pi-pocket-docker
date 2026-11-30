@@ -12,12 +12,9 @@ for service in gateway chrome app ingress; do
 done
 compose --profile agent run --rm --no-deps --entrypoint /bin/sh agent -eu -c "$check"
 compose run --rm --no-deps --entrypoint /bin/sh ca-init -eu -c "$check"
-compose run --rm --no-deps --entrypoint /bin/sh workspace-init -eu -c "$check"
 
 app_uid=$(compose exec -T app id -u | tr -d '\r\n')
 app_gid=$(compose exec -T app id -g | tr -d '\r\n')
-workspace_uid=$(compose run --rm --no-deps --entrypoint id workspace-init -u | tr -d '\r\n')
-[ "$app_uid" = "$workspace_uid" ]
 agent_uid=$(compose --profile agent run --rm --no-deps --entrypoint id agent -u | tr -d '\r\n')
 agent_gid=$(compose --profile agent run --rm --no-deps --entrypoint id agent -g | tr -d '\r\n')
 [ "$app_uid:$app_gid" = "$agent_uid:$agent_gid" ]
