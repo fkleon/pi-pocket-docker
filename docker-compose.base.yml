@@ -195,7 +195,7 @@ services:
 
   ingress:
     <<: *hardened
-    image: nginxinc/nginx-unprivileged:alpine
+    image: nginx/nginx-unprivileged:1.31.10-alpine-perl
     user: nginx:nginx
     configs:
       - source: ingress_conf
