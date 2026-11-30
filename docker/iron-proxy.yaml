@@ -78,5 +78,16 @@ transforms:
               paths: ["/fkleon/*"]
               require_tls: true
 
+        - source:
+            type: file
+            path: /run/secrets/iron-proxy
+            json_key: GOGS_RW_KEY
+          inject:
+            header: "Authorization"
+            formatter: 'Basic {{ base64 "pi-agent:" .Value }}'
+          rules:
+            - host: git.home.leonhardt.co.nz
+              require_tls: true
+
 log:
   level: "info"
