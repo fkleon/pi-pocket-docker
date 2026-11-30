@@ -29,6 +29,28 @@ services:
     networks:
       sandbox: {}
 
+  # One-shot: ensure podman volumes are owned by APP_UID:APP_GID even if pre-existing.
+  podman-init:
+    image: busybox:stable
+    user: "0:0"
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt:
+      - no-new-privileges=true
+    environment:
+      OWNER: ${APP_UID:-10001}:${APP_GID:-10001}
+    command:
+      - sh
+      - -c
+      - mkdir -p /vol/podman-storage/tmp /vol/podman-storage/graph && chown "$$OWNER" /vol/podman-storage /vol/podman-storage/tmp /vol/podman-storage/graph /vol/podman-sock
+    volumes:
+      - podman-storage:/vol/podman-storage
+      - podman-sock:/vol/podman-sock
+    mem_limit: 16m
+    restart: "no"
+
   podman:
     build:
       context: ./docker
@@ -86,6 +108,8 @@ services:
       retries: 12
     depends_on:
       ca-init:
+        condition: service_completed_successfully
+      podman-init:
         condition: service_completed_successfully
       gateway:
         condition: service_healthy
