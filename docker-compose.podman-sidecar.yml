@@ -3,8 +3,8 @@
 #
 #   docker compose -f docker-compose.yml -f docker-compose.podman-sidecar.yml up -d --build
 #
-# To use a tighter seccomp profile instead of unconfined, run ./docker/podman/make-seccomp.sh
-# and set PODMAN_SECCOMP=./docker/podman/seccomp.json in .env.
+# Uses the pinned ./docker/podman/seccomp.json profile by default (override with PODMAN_SECCOMP
+# in .env, or refresh via ./docker/podman/make-seccomp.sh).
 
 networks:
   # Isolates inner containers from app, chrome, and ingress; only gateway and podman join.
@@ -67,7 +67,7 @@ services:
       - SETGID
     # no-new-privileges is intentionally omitted so setuid/file-cap newuidmap/newgidmap work.
     security_opt:
-      - seccomp=${PODMAN_SECCOMP:-unconfined}
+      - seccomp=${PODMAN_SECCOMP:-./docker/podman/seccomp.json}
       - apparmor=unconfined
       - systempaths=unconfined
       - label=disable

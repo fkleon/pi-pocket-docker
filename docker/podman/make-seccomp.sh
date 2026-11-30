@@ -2,11 +2,11 @@
 # Build ./seccomp.json: Docker's default seccomp profile plus the syscalls that rootless Podman
 # needs to create nested user namespaces and mount inside them. Requires curl and jq.
 #
-# Usage: ./docker/podman/make-seccomp.sh && echo 'PODMAN_SECCOMP=./docker/podman/seccomp.json' >> .env
+# Usage: ./docker/podman/make-seccomp.sh
 set -eu
 
-# Pin to the moby/profiles commit or tag matching your Docker Engine if desired.
-REF="${MOBY_PROFILES_REF:-main}"
+# Pinned to moby/profiles seccomp/v0.3.0; override MOBY_PROFILES_REF to update.
+REF="${MOBY_PROFILES_REF:-4b8214fc4971e06172938a1f1554ccff6647ee80}"
 URL="https://raw.githubusercontent.com/moby/profiles/${REF}/seccomp/default.json"
 OUT="$(dirname "$0")/seccomp.json"
 
