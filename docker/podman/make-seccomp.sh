@@ -12,7 +12,25 @@ OUT="$(dirname "$0")/seccomp.json"
 
 curl -fsSL "$URL" | jq '
   .syscalls += [{
-    "names": ["unshare", "setns", "mount", "umount2", "pivot_root", "clone"],
+    "names": [
+      "unshare",
+      "setns",
+      "mount",
+      "umount2",
+      "pivot_root",
+      "chroot",
+      "clone",
+      "clone3",
+      "sethostname",
+      "setdomainname",
+      "open_tree",
+      "move_mount",
+      "mount_setattr",
+      "fsopen",
+      "fsconfig",
+      "fsmount",
+      "fspick"
+    ],
     "action": "SCMP_ACT_ALLOW"
   }]
 ' > "$OUT.tmp"
