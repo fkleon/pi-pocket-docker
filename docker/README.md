@@ -51,7 +51,7 @@ reachable from the host.
                     └─────────────┬─────────────┘
                                   │ http://app:8787
   ────────────────────────────────┼─────────────────────────────────────
-  internal · 172.28.0.0/24 · internal: true — no route out
+  internal · 172.28.0.0/24 · macvlan on a host dummy link — no host address, no route out
   ────────────────────────────────┼─────────────────────────────────────
                                   ▼
      ┌───────────────────────┐           ┌───────────────────────┐
@@ -97,8 +97,37 @@ What cannot happen:
 
 - `app`, `chrome`, and `agent` cannot reach the internet directly. They are on `internal`, which has no route out;
   their only way out is `gateway`.
+- Nothing in the sandbox can reach services on the host itself. See "Host isolation" below.
 - `chrome`'s DevTools port 9222 is never published, and the endpoint has no authentication.
 - 8787 is the only published port, and only `ingress` is on `frontend`.
+
+## Host isolation
+
+A Docker bridge puts the host itself on the sandbox subnet: the bridge gateway, `172.28.0.1`, is an address of the
+host. `internal: true` removes the default route, so nothing reaches the internet that way, but it does not remove
+that address. Every host service that listens on `0.0.0.0` is then reachable from inside the sandbox. On a TrueNAS
+host, `sshd` (22), `rpcbind` (111) and NFS (2049) were all reachable at `172.28.0.1`, while services bound to a
+specific address (web UI, SMB, iSCSI) were not.
+
+`internal` is therefore a **macvlan** network instead of a bridge. With no `parent` option, Docker creates a `dummy` link and uses it as the parent; Docker documents this as equivalent to `--internal` for this driver. The host has no address on that segment, so there is nothing to reach, and the containers still reach each other. The subnet and every container address stay as they were, so `iron-proxy.yaml`, DNS interception and `NO_PROXY` are untouched.
+
+Do not set `parent` to a real interface: that puts the sandbox on a network the host can reach, and on the LAN it would also let containers bypass `gateway`.
+
+Traffic still flows, and only the internal segment uses the dummy parent:
+
+- **Container to container** on `internal` (`app` to `gateway`, `app` to `chrome`, `ingress` to `app`) is switched in
+  software by the macvlan driver. In bridge mode it looks the destination MAC up in the port hash and calls
+  `dev_forward_skb()`, so the frame never needs the parent to have an uplink. ARP works for the same reason:
+  the request is broadcast to the siblings, and the reply is a unicast to a known port.
+- **Egress to the internet** goes from the container to `gateway` on `internal` (previous point), and `gateway`
+  forwards it out its own `edge` bridge, which is an ordinary Docker bridge with host NAT. The dummy carries none of
+  this.
+- **Ingress on 8787** is published by the host on the `frontend` bridge, where `ingress` also sits.
+
+So the dummy parent carries container-to-container frames only, which is what Docker's own driver logs as
+"Empty -o parent= limit communications to other containers inside of network".
+
+`ingress` keeps its `frontend` bridge, and that bridge is what publishes 8787; macvlan does not carry published ports. Docker Desktop does not support macvlan, and Docker does not support it in rootless mode.
 
 ## DNS, explicit proxy, and the egress allowlist
 
@@ -109,7 +138,7 @@ Two Compose files select the egress routing mode while sharing `docker/iron-prox
   `172.28.0.11`, **including names not on the allowlist** (the listener is UDP-only and returns no AAAA address for
   intercepted names). Clients connect directly to `172.28.0.11` on ports 80/443 without `HTTP_PROXY` env vars.
 - **`docker-compose.podman.yml` (Podman — explicit HTTP proxy):** Podman's `aardvark-dns` refuses to forward external
-  DNS queries on `internal: true` networks, so `docker-compose.podman.yml` enables `IRON_PROXY_TUNNEL_LISTEN=172.28.0.11:8888`
+  DNS queries on a container-only network, so `docker-compose.podman.yml` enables `IRON_PROXY_TUNNEL_LISTEN=172.28.0.11:8888`
   on `gateway` and configures `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY`, `NODE_USE_ENV_PROXY=1`, and Chrome's
   `--proxy-server=http://gateway:8888` so clients resolve `gateway` locally and send `CONNECT` / HTTP requests to `:8888`.
 

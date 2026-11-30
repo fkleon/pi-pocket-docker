@@ -15,7 +15,20 @@ secrets:
     file: proxy-secrets.json
 
 networks:
+  # macvlan, not a bridge. A Docker bridge gives the host an address on the
+  # sandbox subnet (the gateway, 172.28.0.1), so every host service bound to
+  # 0.0.0.0 is reachable from inside the sandbox. `internal: true` removes the
+  # default route but not that address; sshd (22), rpcbind (111) and NFS (2049)
+  # were all reachable at 172.28.0.1.
+  #
+  # With no `parent`, Docker creates a `dummy` link and uses it as the parent,
+  # which is the same as `--internal` for this driver: the host has no address
+  # on the segment, so there is nothing to reach, while the containers still
+  # reach each other. Do not set `parent` to a real interface here - that would
+  # put the sandbox on a network the host can reach.
+  # See docker/README.md, "Host isolation".
   internal:
+    driver: macvlan
     internal: true
     enable_ipv6: false
     ipam:

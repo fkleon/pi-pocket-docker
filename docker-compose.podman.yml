@@ -1,7 +1,8 @@
 name: pi-pocket
 
-# Podman stack: aardvark-dns does not forward external DNS queries on
-# internal: true networks, so clients use the explicit HTTP proxy on :8888.
+# Podman stack: clients use the explicit HTTP proxy on :8888 instead of
+# transparent DNS interception, because aardvark-dns does not forward external
+# DNS queries on a container-only network.
 x-proxy-environment: &proxy-environment
   HTTP_PROXY: http://gateway:8888
   HTTPS_PROXY: http://gateway:8888
@@ -19,7 +20,12 @@ secrets:
     file: proxy-secrets.json
 
 networks:
+  # macvlan, not a bridge: see the comment in docker-compose.yml. A bridge
+  # puts the host at 172.28.0.1 on the sandbox subnet, which makes host
+  # services reachable from inside the sandbox. No `parent` on purpose: Docker
+  # then creates a `dummy` link, so the host has no address on the segment.
   internal:
+    driver: macvlan
     internal: true
     enable_ipv6: false
     ipam:
