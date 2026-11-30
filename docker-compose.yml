@@ -100,12 +100,8 @@ services:
     # Do not inherit the client DNS setting: the gateway must resolve upstream
     # hosts using the runtime's resolver, not its own interception listener.
     <<: *hardened
-    build:
-      context: ./docker
-      dockerfile: gateway.Dockerfile
-      args:
-        VERSION: 0.61.0
-    image: local/pi-pocket-gateway:latest
+    image: ironsh/iron-proxy:0.61.0
+    user: "10003:10003"
     command: ["-config", "/etc/iron-proxy.yaml"]
     configs:
       - source: iron_proxy_conf

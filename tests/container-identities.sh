@@ -4,14 +4,18 @@
 set -eu
 engine=${COMPOSE_ENGINE:-docker}
 compose() { "$engine" compose "$@"; }
-check='test "$(id -u)" -ne 0 && test "$HOME" = /home/user &&
-  grep -q "^user:.*:/home/user:" /etc/passwd &&
+check_nonroot='test "$(id -u)" -ne 0 &&
   test "$(awk "/^CapEff:/ {print \$2}" /proc/self/status | tr -d 0)" = ""'
-for service in gateway chrome app ingress; do
-  compose exec -T "$service" sh -eu -c "$check"
+check_user="$check_nonroot"' && test "$HOME" = /home/user &&
+  grep -q "^user:.*:/home/user:" /etc/passwd'
+for service in gateway ingress; do
+  compose exec -T "$service" sh -eu -c "$check_nonroot"
 done
-compose --profile agent run --rm --no-deps --entrypoint /bin/sh agent -eu -c "$check"
-compose run --rm --no-deps --entrypoint /bin/sh ca-init -eu -c "$check"
+for service in chrome app; do
+  compose exec -T "$service" sh -eu -c "$check_user"
+done
+compose --profile agent run --rm --no-deps --entrypoint /bin/sh agent -eu -c "$check_user"
+compose run --rm --no-deps --entrypoint /bin/sh ca-init -eu -c "$check_user"
 
 app_uid=$(compose exec -T app id -u | tr -d '\r\n')
 app_gid=$(compose exec -T app id -g | tr -d '\r\n')
