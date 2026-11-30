@@ -26,12 +26,12 @@ Then open the published address on the Docker host: <http://localhost:8787>.
 
 ## Services
 
-| Service   | Built from / image                   | Networks           | Purpose                                                      |
-| --------- | ------------------------------------ | ------------------ | ------------------------------------------------------------ |
-| `ca-init` | `docker/ca-init.Dockerfile`          | none               | one-shot CA and system trust-store initialization            |
-| `gateway` | `ironsh/iron-proxy:0.61.0`           | internal, edge     | DNS interception and allowlisted HTTP/HTTPS MITM proxy        |
-| `chrome`  | `docker/chrome.Dockerfile`           | internal           | browser with the proxy CA imported into its NSS database     |
-| `app`     | `docker/app.Dockerfile`              | internal           | Pi Pocket                                                  |
+| Service   | Built from / image                   | Networks           | Purpose                                                     |
+|-----------|--------------------------------------|--------------------|-------------------------------------------------------------|
+| `ca-init` | `docker/ca-init.Dockerfile`          | none               | one-shot CA and system trust-store initialization           |
+| `gateway` | `ironsh/iron-proxy:0.61.0`           | internal, edge     | DNS interception and allowlisted HTTP/HTTPS MITM proxy      |
+| `chrome`  | `docker/chrome.Dockerfile`           | internal           | browser with the proxy CA imported into its NSS database    |
+| `app`     | `docker/app.Dockerfile`              | internal           | Pi Pocket                                                   |
 | `agent`   | `docker/agent.Dockerfile`            | internal           | optional interactive Pi CLI, sharing sign-ins and workspace |
 | `ingress` | `nginxinc/nginx-unprivileged:alpine` | frontend, internal | reverse proxy; the only published port                      |
 
@@ -84,15 +84,15 @@ gateway; it is not started by the default `docker compose up`.
 
 What can talk to what:
 
-| From            | To              | Port | What                               |
-| --------------- | --------------- | ---- | ---------------------------------- |
-| host            | `ingress`       | 8787 | the published app                  |
-| `ingress`       | `app`           | 8787 | reverse proxy                      |
-| `app`           | `chrome`        | 9222 | the DevTools protocol              |
-| `app`, `agent`, `chrome` | `gateway` | 53/UDP | DNS interception                   |
-| `app`, `agent`, `chrome` | `gateway` | 80/443 | DNS-intercepted direct HTTP/HTTPS  |
-| `gateway`       | internet        | 80/443 | allowed HTTP and HTTPS upstream requests |
-| `gateway`       | runtime DNS     | 53   | upstream lookups for proxy requests |
+| From                     | To          | Port   | What                                     |
+|--------------------------|-------------|--------|------------------------------------------|
+| host                     | `ingress`   | 8787   | the published app                        |
+| `ingress`                | `app`       | 8787   | reverse proxy                            |
+| `app`                    | `chrome`    | 9222   | the DevTools protocol                    |
+| `app`, `agent`, `chrome` | `gateway`   | 53/UDP | DNS interception                         |
+| `app`, `agent`, `chrome` | `gateway`   | 80/443 | DNS-intercepted direct HTTP/HTTPS        |
+| `gateway`                | internet    | 80/443 | allowed HTTP and HTTPS upstream requests |
+| `gateway`                | runtime DNS | 53     | upstream lookups for proxy requests      |
 
 What cannot happen:
 
@@ -201,15 +201,15 @@ gateway for egress. On other host architectures it needs container-runtime emula
 
 Named volumes and the workspace bind mount hold state that must survive container recreation:
 
-| Volume           | Mounted at                                    | Holds                                                                    |
-| ---------------- | --------------------------------------------- | ------------------------------------------------------------------------ |
-| `pi-home`        | `/home/user`                                  | `$HOME`: git config, SSH keys, package caches, and other per-user state  |
-| `pi-data`        | `/home/user/.pi`                              | Pi's sign-ins, models, skills, sessions, and MCP config                  |
-| `pi-pocket-data` | `/home/user/.pi-pocket`                       | Pi Pocket's `config.json`, `pocket.sqlite`, drop-ins, and themes         |
-| `pi-workspace`   | `/workspace`                                  | bind mount to `${PI_WORKSPACE_DIR:-./workspace}` on the host             |
-| `chrome-nssdb`   | `/home/user/.local/share/pki/nssdb`           | Chrome's writable NSS certificate database                              |
-| `ca-private`     | `/run/iron-proxy` (gateway)                   | CA signing key and certificate                                          |
-| `ca-public`      | `/etc/ssl/certs`                              | public system roots and proxy CA; regenerated by `ca-init`               |
+| Volume           | Mounted at                          | Holds                                                                   |
+|------------------|-------------------------------------|-------------------------------------------------------------------------|
+| `pi-home`        | `/home/user`                        | `$HOME`: git config, SSH keys, package caches, and other per-user state |
+| `pi-data`        | `/home/user/.pi`                    | Pi's sign-ins, models, skills, sessions, and MCP config                 |
+| `pi-pocket-data` | `/home/user/.pi-pocket`             | Pi Pocket's `config.json`, `pocket.sqlite`, drop-ins, and themes        |
+| `pi-workspace`   | `/workspace`                        | bind mount to `${PI_WORKSPACE_DIR:-./workspace}` on the host            |
+| `chrome-nssdb`   | `/home/user/.local/share/pki/nssdb` | Chrome's writable NSS certificate database                              |
+| `ca-private`     | `/run/iron-proxy` (gateway)         | CA signing key and certificate                                          |
+| `ca-public`      | `/etc/ssl/certs`                    | public system roots and proxy CA; regenerated by `ca-init`              |
 
 `pi-workspace` defaults to a bind mount of `./workspace` (configurable via `PI_WORKSPACE_DIR` in `.env`); the other
 volumes are named Docker volumes.
