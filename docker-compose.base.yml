@@ -203,6 +203,8 @@ services:
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=32m
     ports:
-      - "8787:8787"
+      # Bind to loopback with PI_POCKET_BIND=127.0.0.1 when only this host
+      # should reach the app. The default keeps the LAN behaviour.
+      - "${PI_POCKET_BIND:-0.0.0.0}:8787:8787"
     mem_limit: 128m
     cpus: 0.1
