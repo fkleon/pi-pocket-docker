@@ -15,6 +15,9 @@ docker compose -f docker-compose.podman.yml up --build # Podman (explicit HTTP p
 
 Then open the published address on the Docker host: <http://localhost:8787>.
 
+This page describes the stack. The development sandbox runs a separate container runtime sidecar, which this
+stack does not use; [`SIDECAR.md`](SIDECAR.md) describes it and how to keep it off the host's network.
+
 ## Requirements
 
 - **Docker Engine 29 or newer** (the app image uses `COPY --parents`) or **Podman** with Docker Compose (`docker compose` against `podman.sock`).
