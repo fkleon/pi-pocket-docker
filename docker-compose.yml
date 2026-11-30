@@ -69,13 +69,14 @@ services:
       edge:
 
   chrome:
-    <<: *internal
     extends:
       file: docker-compose.base.yml
       service: chrome
-    networks:
-      internal:
-        ipv4_address: 172.28.0.10
+    # Runs in app's network namespace, so its DevTools port stays on 127.0.0.1
+    # where only app can reach it. A Docker network cannot express this: the
+    # gateway must share a segment with chrome for egress, and networks allow
+    # traffic in both directions. See docker/README.md, "Chrome DevTools".
+    network_mode: "service:app"
 
   app:
     <<: *internal
@@ -87,8 +88,9 @@ services:
         condition: service_completed_successfully
       gateway:
         condition: service_healthy
-      chrome:
-        condition: service_started
+    # No dependency on chrome: chrome shares this service's network namespace,
+    # so it depends on app, and app depends on chrome would be a cycle. Pi
+    # Pocket connects to the browser when it needs it, not at startup.
 
   agent:
     <<: *internal

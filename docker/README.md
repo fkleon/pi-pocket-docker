@@ -129,6 +129,23 @@ So the dummy parent carries container-to-container frames only, which is what Do
 
 `ingress` keeps its `frontend` bridge, and that bridge is what publishes 8787; macvlan does not carry published ports. Docker Desktop does not support macvlan, and Docker does not support it in rootless mode.
 
+## Chrome DevTools
+
+`chrome` runs with `network_mode: "service:app"`, so both share one network namespace, and Chromium listens for
+DevTools on `127.0.0.1:9222` only. `app` reaches it there (`PI_POCKET_BROWSER_URL=http://127.0.0.1:9222`).
+`gateway`, `ingress` and `agent` are in other namespaces and cannot connect to it at all.
+
+This is deliberate. A Docker network cannot express "app may reach 9222, gateway may not": the gateway has to share
+a segment with `chrome`, because Chrome sends every request through it, and a Docker network carries traffic in both
+directions. Binding DevTools to loopback removes the port from every shared segment instead.
+
+The cost is that a compromised Chromium shares a loopback with `app`, so it can reach whatever `app` listens on
+locally. `app` listens on 8787 on all interfaces anyway, so the extra reach is small; check before adding a
+loopback-only listener to `app`.
+
+`chrome` no longer has an address of its own, so it has no service-name alias, and `app` no longer depends on it:
+`chrome` depends on `app` instead. Pi Pocket connects to the browser when it needs it, not at startup.
+
 ## DNS, explicit proxy, and the egress allowlist
 
 Two Compose files select the egress routing mode while sharing `docker/iron-proxy.yaml`:

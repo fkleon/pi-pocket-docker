@@ -63,19 +63,20 @@ services:
       edge:
 
   chrome:
-    <<: *internal
     extends:
       file: docker-compose.base.yml
       service: chrome
     environment: *proxy-environment
+    # Runs in app's network namespace: the DevTools port stays on 127.0.0.1,
+    # where only app can reach it. See docker-compose.yml and
+    # docker/README.md, "Chrome DevTools".
+    network_mode: "service:app"
     command:
       - --disable-gpu
       - --enable-unsafe-swiftshader
       - --user-data-dir=/tmp/chrome
+      - --remote-debugging-address=127.0.0.1
       - --proxy-server=http://gateway:8888
-    networks:
-      internal:
-        ipv4_address: 172.28.0.10
 
   app:
     <<: *internal
@@ -90,8 +91,7 @@ services:
         condition: service_completed_successfully
       gateway:
         condition: service_healthy
-      chrome:
-        condition: service_started
+    # chrome depends on app, because it shares app's network namespace.
 
   agent:
     <<: *internal
