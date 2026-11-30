@@ -314,13 +314,15 @@ The sidecar does not run as `APP_UID`. It runs as `PODMAN_UID` (default `10002`,
 `app`/`agent` reach its socket through `APP_GID` instead of owning it:
 
 ```
-/storage           10002:10002  0700   graphroot, unreachable for app/agent
-/run/podman        10002:10001  2770   setgid, so the socket inherits APP_GID
-/run/podman/podman.sock  10002:10001  0770   app/agent connect through the group
+/storage                 10002:10002  0700   graphroot, unreachable for app/agent
+/run/podman              10002:10001  2770   socket directory, group APP_GID
+/run/podman/podman.sock  10002:10001  0660   app/agent connect through the group
 ```
 
-`podman-init` sets that up on every start, the image bakes the uid and keeps `APP_GID` as a supplementary group, and
-the service runs with `umask 007` so the socket is group-writable. Set `PODMAN_UID` / `PODMAN_GID` in `.env` to move
+`podman-init` sets directory ownership on every start, the image bakes the uid and keeps `APP_GID` as a
+supplementary group, and the sidecar entrypoint `chgrp`s `/run/podman/podman.sock` to `APP_GID` with mode `0660`
+once `podman system service` creates it (since `podman system service` creates the socket `0600` regardless of
+`umask`, and filesystems like ZFS may strip the directory setgid bit). Set `PODMAN_UID` / `PODMAN_GID` in `.env` to move
 the sidecar to another uid — do not set them to `APP_UID`/`APP_GID` (`10001`) or `10003` (`gateway`/`ca-init`), and
 note that changing `PODMAN_UID` after pulling images does not re-chown existing layers inside `podman-storage`.
 

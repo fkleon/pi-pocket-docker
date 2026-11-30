@@ -116,13 +116,28 @@ services:
       HTTP_PROXY: http://gateway:8888
       HTTPS_PROXY: http://gateway:8888
       NO_PROXY: "localhost,127.0.0.1,gateway,172.29.0.2"
+      SOCKET_GROUP: ${APP_GID:-10001}
     command:
       - sh
       - -c
-      # umask 007 gives the socket mode 0770, and the setgid bit on /run/podman
-      # gives it APP_GID. Together that lets app/agent connect while the socket
-      # stays owned by the sidecar uid.
-      - rm -f /run/podman/podman.sock && umask 007 && exec podman system service --time=0 unix:///run/podman/podman.sock
+      # `podman system service` creates the socket 0600 (ignoring umask) and
+      # filesystems like ZFS may strip setgid on /run/podman, so wait for the
+      # socket and set APP_GID + 0660 explicitly.
+      - |
+        set -eu
+        rm -f /run/podman/podman.sock
+        (
+          tries=0
+          until [ -S /run/podman/podman.sock ] || [ "$$tries" -ge 100 ]; do
+            tries=$((tries + 1))
+            sleep 0.1
+          done
+          if [ -S /run/podman/podman.sock ]; then
+            chgrp "$$SOCKET_GROUP" /run/podman/podman.sock
+            chmod 0660 /run/podman/podman.sock
+          fi
+        ) &
+        exec podman system service --time=0 unix:///run/podman/podman.sock
     configs:
       - source: podman_containers_conf
         target: /etc/containers/containers.conf
@@ -137,7 +152,11 @@ services:
       - podman-sock:/run/podman
       - pi-workspace:/workspace
     healthcheck:
-      test: ["CMD-SHELL", "test -S /run/podman/podman.sock"]
+      test:
+        [
+          "CMD-SHELL",
+          "test -S /run/podman/podman.sock && test \"$(stat -c '%g:%a' /run/podman/podman.sock)\" = \"${APP_GID:-10001}:660\"",
+        ]
       interval: 5s
       timeout: 3s
       retries: 12
