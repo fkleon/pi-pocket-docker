@@ -277,15 +277,31 @@ and route outbound pulls/traffic through `gateway:8888`. Uncomment the container
 `docker/iron-proxy.yaml` before pulling images.
 
 Because nested rootless containers require creating user namespaces and mounting `/proc` and overlayfs, the `podman`
-sidecar itself relaxes `no-new-privileges`, adds `SETUID`/`SETGID` (for `newuidmap`/`newgidmap`), sets
-`apparmor=unconfined` and `systempaths=unconfined`, mounts `/dev/net/tun`, and defaults to `seccomp=unconfined`. To
-keep Docker's default seccomp filter with only the needed userns/mount syscalls allowed, generate
-`docker/podman/seccomp.json` and set `PODMAN_SECCOMP`:
+sidecar relaxes `no-new-privileges`, adds `SETUID`/`SETGID` (for `newuidmap`/`newgidmap`), sets `apparmor=unconfined`
+and `systempaths=unconfined`, mounts `/dev/net/tun`, and disables kernel keyrings (`keyring = false` in
+`docker/podman/containers.conf` so `crun` does not call `keyctl`).
+
+By default `PODMAN_SECCOMP` falls back to `unconfined` (disabling the outer container's seccomp filter completely). To
+keep Docker's default seccomp allowlist for the sidecar with only the syscalls needed for rootless nesting added,
+generate `docker/podman/seccomp.json` and set `PODMAN_SECCOMP`:
 
 ```bash
 ./docker/podman/make-seccomp.sh
 echo 'PODMAN_SECCOMP=./docker/podman/seccomp.json' >> .env
 ```
+
+Compared with Docker's default seccomp profile, `docker/podman/seccomp.json` adds one `SCMP_ACT_ALLOW` rule for 17
+syscalls:
+
+- **User namespaces and rootfs switching:** `unshare`, `setns`, `clone`, `clone3`, `chroot`, `pivot_root`
+- **Mounting inside the child namespace:** `mount`, `umount2`, `open_tree`, `move_mount`, `mount_setattr`, `fsopen`,
+  `fsconfig`, `fsmount`, `fspick`
+- **Inner container hostname/domain (`crun`):** `sethostname`, `setdomainname`
+
+Everything else blocked by Docker's default profile (`bpf`, `kexec_load`, `perf_event_open`, `keyctl`, module loading,
+reboot, etc.) stays blocked on the sidecar—unlike `seccomp=unconfined`. Allowing `unshare`/`clone`/`clone3` does
+expose kernel user-namespace attack surface on the sidecar, and anyone with access to `podman.sock` controls flags
+(including `--security-opt`) for inner containers, though inner containers remain unprivileged relative to the host.
 
 The sidecar mounts `./workspace:/workspace` (not `pi-home`, `pi-data`, `pi-pocket-data`, `ca-private`, or
 `proxy-secrets.json`). Any container started through the socket has full access to `/workspace` and the sidecar's
