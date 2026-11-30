@@ -243,8 +243,8 @@ configuration and CA:
 - `docker/iron-proxy.yaml` — Iron-proxy listeners, CA paths, and initial host allowlist.
 - `docker/ca-init.sh` and `docker/ca-init.Dockerfile` — initialize the CA and public trust store at startup.
 - `docker/chrome-entrypoint.sh` — imports the current CA into Chrome's NSS database before launching.
-- `docker-compose.podman-sidecar.yml` and `docker/podman/` — optional rootless Podman sidecar overlay for rootful
-  Docker deployments.
+- `docker-compose.podman-sidecar.yml`, `docker/podman-sidecar.Dockerfile`, and `docker/podman/` — optional rootless
+  Podman sidecar overlay for rootful Docker deployments.
 - A remote extension (`whimsical.ts`) is fetched from GitHub at build time.
 
 ## Run the Pi CLI
