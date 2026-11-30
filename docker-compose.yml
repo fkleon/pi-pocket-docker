@@ -140,9 +140,9 @@ services:
     environment: *ca-environment
     command:
       - --disable-gpu
-      - --user-data-dir=/home/user/chrome
+      - --user-data-dir=/tmp/chrome
     tmpfs:
-      - /home/user/chrome:rw,noexec,nosuid,size=256m
+      - /tmp:rw,noexec,nosuid,size=256m
       - /var/cache/fontconfig:rw,noexec,nosuid,size=128m
     mem_limit: 2g
     cpus: 1.0
