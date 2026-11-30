@@ -272,6 +272,30 @@ sidecar relaxes `no-new-privileges`, adds `SETUID`/`SETGID` (for `newuidmap`/`ne
 and `systempaths=unconfined`, mounts `/dev/net/tun`, and disables kernel keyrings (`keyring = false` in
 `docker/podman/containers.conf` so `crun` does not call `keyctl`).
 
+### The sidecar runs as its own uid
+
+The sidecar does not run as `APP_UID`. It runs as `PODMAN_UID` (default `10002`), and `app`/`agent` reach its socket
+through `APP_GID` instead of owning it:
+
+```
+/storage           10002:10002  0700   graphroot, unreachable for app/agent
+/run/podman        10002:10001  2770   setgid, so the socket inherits APP_GID
+/run/podman/podman.sock  10002:10001  0770   app/agent connect through the group
+```
+
+`podman-init` sets that up on every start, the image bakes the uid and keeps `APP_GID` as a supplementary group, and
+the service runs with `umask 007` so the socket is group-writable. Set `PODMAN_UID` / `PODMAN_GID` to move the
+sidecar to another uid.
+
+What this gains: `app` and `agent` are no longer the same user as the sidecar, so they cannot read or `ptrace` its
+process. That process holds the API state and any registry credential used for a pull, and it previously ran as their
+uid.
+
+What it does not gain: an inner container started through the socket runs as root inside the sidecar's user
+namespace, which maps to `PODMAN_UID`. It can still write the graphroot, for example with `-v /:/host`, because the
+socket lets the caller choose mounts. The uid split separates the agent from the sidecar's process, not from what a
+container it starts can reach. Only a filtering socket proxy, or no socket at all, closes that.
+
 By default, the sidecar uses the committed `docker/podman/seccomp.json` profile (pinned to `moby/profiles`
 `seccomp/v0.3.0`), keeping Docker's default seccomp allowlist while adding only the syscalls needed for rootless
 nesting. Override `PODMAN_SECCOMP` if needed, or refresh the file with:
