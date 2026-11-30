@@ -1,4 +1,4 @@
-ARG NODE_VERSION=24
+ARG NODE_VERSION=26
 FROM node:${NODE_VERSION}-trixie-slim AS node
 
 FROM debian:trixie-slim AS pi-pocket

@@ -3,11 +3,13 @@
 Docker Compose deployment for Pi Pocket. The application source and MCP extension are pinned as Git submodules at
 `src/pi-pocket/` and `src/pocket-mcp/`.
 
-Clone with the submodules, then start the stack. The egress-proxy CA is generated automatically on first startup:
+Clone with the submodules, create `proxy-secrets.json` from `proxy-secrets.example.json`, then start the stack.
+The egress-proxy CA is generated automatically on first startup:
 
 ```bash
 git clone --recurse-submodules <repository-url>
 cd pi-pocket-docker
+cp proxy-secrets.example.json proxy-secrets.json
 docker compose up --build
 ```
 

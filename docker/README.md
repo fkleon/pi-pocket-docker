@@ -26,15 +26,14 @@ Then open the published address on the Docker host: <http://localhost:8787>.
 
 ## Services
 
-| Service         | Built from / image                   | Networks           | Purpose                                                      |
-| --------------- | ------------------------------------ | ------------------ | ------------------------------------------------------------ |
-| `ca-init`       | `docker/ca-init.Dockerfile`          | none               | one-shot CA and system trust-store initialization            |
-| `workspace-init` | `docker/workspace-init.Dockerfile`  | none               | one-shot named workspace ownership and permissions setup     |
-| `gateway`       | `docker/gateway.Dockerfile`          | internal, edge     | DNS interception and allowlisted HTTP/HTTPS MITM proxy        |
-| `chrome`        | `docker/chrome.Dockerfile`           | internal           | browser with the proxy CA imported into its NSS database     |
-| `app`           | `docker/Dockerfile`                  | internal           | Pi Pocket                                                  |
-| `agent`         | `docker/pi-agent.Dockerfile`         | internal           | optional interactive Pi CLI, sharing sign-ins and workspace |
-| `ingress`       | `docker/ingress.Dockerfile`          | frontend, internal | reverse proxy; the only published port                      |
+| Service   | Built from / image                   | Networks           | Purpose                                                      |
+| --------- | ------------------------------------ | ------------------ | ------------------------------------------------------------ |
+| `ca-init` | `docker/ca-init.Dockerfile`          | none               | one-shot CA and system trust-store initialization            |
+| `gateway` | `ironsh/iron-proxy:0.61.0`           | internal, edge     | DNS interception and allowlisted HTTP/HTTPS MITM proxy        |
+| `chrome`  | `docker/chrome.Dockerfile`           | internal           | browser with the proxy CA imported into its NSS database     |
+| `app`     | `docker/app.Dockerfile`              | internal           | Pi Pocket                                                  |
+| `agent`   | `docker/agent.Dockerfile`            | internal           | optional interactive Pi CLI, sharing sign-ins and workspace |
+| `ingress` | `nginxinc/nginx-unprivileged:alpine` | frontend, internal | reverse proxy; the only published port                      |
 
 ## Network isolation
 
@@ -70,7 +69,7 @@ reachable from the host.
                       ┌───────────────────────┐
                       │ gateway               │
                       │ iron-proxy .11        │
-                      │ DNS :53 / proxy :8888 │
+                      │ DNS :53               │
                       │ direct HTTP(S) :80/443│
                       └───────────┬───────────┘
   ────────────────────────────────┼──────────────────────────────────
@@ -91,7 +90,6 @@ What can talk to what:
 | `ingress`       | `app`           | 8787 | reverse proxy                      |
 | `app`           | `chrome`        | 9222 | the DevTools protocol              |
 | `app`, `agent`, `chrome` | `gateway` | 53/UDP | DNS interception                   |
-| `app`, `agent`, `chrome` | `gateway` | 8888   | explicit HTTP/HTTPS proxy          |
 | `app`, `agent`, `chrome` | `gateway` | 80/443 | DNS-intercepted direct HTTP/HTTPS  |
 | `gateway`       | internet        | 80/443 | allowed HTTP and HTTPS upstream requests |
 | `gateway`       | runtime DNS     | 53   | upstream lookups for proxy requests |
@@ -113,8 +111,8 @@ NXDOMAIN for unlisted domains or the real address for listed ones. The gateway i
 resolver, not its own listener, so it can resolve real upstream addresses, including local names supplied by your
 host's DNS.
 
-Clients can use the explicit proxy on port 8888 or connect to an intercepted address on ports 80/443. In both cases,
-`docker/iron-proxy.yaml` enforces the HTTP/HTTPS allowlist; an unlisted request is rejected by the proxy, not DNS.
+Clients connect directly to DNS-intercepted addresses on ports 80/443; `docker/iron-proxy.yaml` enforces the
+HTTP/HTTPS allowlist, and an unlisted request is rejected by the proxy, not DNS.
 Other direct internet traffic remains blocked by the internal network. Tools that need real DNS answers, DNS over
 TCP, or non-HTTP protocols need a different arrangement. The proxy's DNS interception is not a DNS allowlist.
 
@@ -138,19 +136,20 @@ docker compose up -d --build --remove-orphans
 
 On startup, `ca-init` creates a P-256 CA if the private volume is empty and reuses it on subsequent starts. It fails
 on an incomplete, expired, or mismatched pair. The initializer publishes the certificate alongside the Debian
-system roots as both a combined PEM bundle and an OpenSSL hashed certificate directory. All long-running services
-mount that public store read-only at `/etc/ssl/certs`; common OpenSSL, curl, Git and Python CA environment variables
-point to it. The app and agent also receive `NODE_EXTRA_CA_CERTS`, and Chrome imports the CA into its NSS database
-at each startup. Tools with their own independent trust stores may require additional configuration.
+system roots as both a combined PEM bundle and an OpenSSL hashed certificate directory. Client services (`app`,
+`agent`, and `chrome`) mount that public store read-only at `/etc/ssl/certs`; common OpenSSL, curl, Git, Python,
+and Node (`NODE_EXTRA_CA_CERTS`) CA environment variables point to it, and Chrome imports the CA into its NSS
+database at each startup. `gateway` reads its CA key and certificate directly from `ca-private` and keeps its
+image's own system roots for upstream TLS. Tools with independent trust stores may require additional configuration.
 
 The key and certificate are persisted in `ca-private`, mounted only by `ca-init` and `gateway`. Both run as UID
 10003; the private directory is mode 0700 and the key mode 0600. The volume is not a substitute for protecting the
 container host or engine. Back up
 the private volume securely. The public store in `ca-public` is rebuilt on initialization from the CA and the
 initializer image's Debian CA package; it does not include custom roots added separately to other images. Rebuild the
-initializer image to pick up updated system roots; stop the stack before updating them. Unchanged stores are left
-in place when another Compose invocation starts. `IRON_PROXY_CA_DAYS` and `IRON_PROXY_CA_SUBJECT` affect newly
-generated CAs only.
+initializer image to pick up updated system roots. Unchanged stores are left
+in place when another Compose invocation starts; updates replace files atomically per entry. `IRON_PROXY_CA_DAYS`
+and `IRON_PROXY_CA_SUBJECT` affect newly generated CAs only.
 
 To rotate the CA, stop all services, securely back up the old private volume if needed, remove **only** the two CA
 volumes, then start again (this creates a new CA without rebuilding client images):
@@ -200,52 +199,50 @@ gateway for egress. On other host architectures it needs container-runtime emula
 
 ## Data and the workspace
 
-Named volumes hold state that must survive container recreation:
+Named volumes and the workspace bind mount hold state that must survive container recreation:
 
 | Volume           | Mounted at                                    | Holds                                                                    |
 | ---------------- | --------------------------------------------- | ------------------------------------------------------------------------ |
 | `pi-home`        | `/home/user`                                  | `$HOME`: git config, SSH keys, package caches, and other per-user state  |
 | `pi-data`        | `/home/user/.pi`                              | Pi's sign-ins, models, skills, sessions, and MCP config                  |
 | `pi-pocket-data` | `/home/user/.pi-pocket`                       | Pi Pocket's `config.json`, `pocket.sqlite`, drop-ins, and themes         |
-| `pi-workspace`   | `/workspace`                                  | the folder new sessions start in                                         |
+| `pi-workspace`   | `/workspace`                                  | bind mount to `${PI_WORKSPACE_DIR:-./workspace}` on the host             |
 | `chrome-nssdb`   | `/home/user/.local/share/pki/nssdb`           | Chrome's writable NSS certificate database                              |
 | `ca-private`     | `/run/iron-proxy` (gateway)                   | CA signing key and certificate                                          |
 | `ca-public`      | `/etc/ssl/certs`                              | public system roots and proxy CA; regenerated by `ca-init`               |
 
-None bind to a host folder by default. `pi-workspace` is a named volume, not `./workspace`.
+`pi-workspace` defaults to a bind mount of `./workspace` (configurable via `PI_WORKSPACE_DIR` in `.env`); the other
+volumes are named Docker volumes.
 
 ## Container identities and bind mounts
 
-Every image has a non-root account named `user` with `HOME=/home/user`. By default, app and agent use UID/GID
-10001 (as does `workspace-init`), Chrome uses 10002, gateway and CA initializer use 10003, and ingress uses 10004. Chrome also belongs to the
-app's workspace group and mounts that workspace read-only. App and agent start with umask 0002 and a setgid,
-group-writable workspace, so files created with ordinary default permissions are browser-readable; explicitly
-private files or directories are not. All services drop capabilities, including the CA initializer.
+`app`, `agent`, `chrome`, and `ca-init` define a non-root account named `user` with `HOME=/home/user`. By default,
+`app`, `agent`, and `chrome` share UID/GID `10001` (`APP_UID`/`APP_GID`), `gateway` and `ca-init` run as UID/GID
+`10003`, and `ingress` runs as `nginx`. Chrome mounts `/workspace` read-only so it can read workspace files created
+by `app` and `agent` without being able to modify them. All services drop capabilities, including the CA initializer.
 
 These IDs and paths assume **fresh named volumes**. This configuration does not migrate volumes created by an
 older version. Back up anything needed and create new volumes before starting it; `docker compose down -v` deletes
 all stack data, including the CA.
 
-For a rootful Docker bind mount, set `APP_UID` and `APP_GID` to an appropriate existing non-root host identity in
-`.env`, rebuild **both** app and agent, and ensure the host workspace is writable by that identity. Replace both
-services' `pi-workspace:/workspace` mount with `./workspace:/workspace` and Chrome's with
-`./workspace:/workspace:ro`. Leave `workspace-init` on its named volume: it must not chmod your host workspace. The
-build args create the `user` account with those IDs; changing them later does not change ownership of existing
-volumes. Do not select UID or GID 0.
+For a rootful Docker host, set `APP_UID` and `APP_GID` in `.env` to match your host user's UID/GID, rebuild `app`,
+`agent`, and `chrome`, and ensure `./workspace` (`PI_WORKSPACE_DIR`) is writable by that identity. The build args
+create the `user` account with those IDs; changing them later does not change ownership of existing named volumes.
+Do not select UID or GID 0.
 
-For rootless Podman, container IDs are user-namespace IDs, not normally the host IDs with the same numbers. Named
-volumes are the default and avoid host-workspace ownership setup. For bind mounts, use an appropriate Podman
-user-namespace mapping such as `keep-id`, supported by your Compose provider, or arrange host ACLs for the mapped
-IDs. Containers sharing volumes must use compatible mappings: in particular, app, agent and Chrome need compatible
-workspace group mappings, and gateway and `ca-init` need compatible mappings for the CA. On SELinux systems, arrange
-appropriate labels for bind mounts too. Do not recursively change ownership or labels without understanding the
-impact on the host files.
+For rootless Podman, container IDs are user-namespace IDs, not normally the host IDs with the same numbers. For the
+workspace bind mount, use an appropriate Podman user-namespace mapping such as `keep-id` or arrange host ACLs for
+the mapped IDs. Containers sharing volumes must use compatible mappings: in particular, `app`, `agent`, and `chrome`
+share `APP_UID`/`APP_GID`, and `gateway` and `ca-init` need compatible mappings for `ca-private`. On SELinux
+systems, arrange appropriate labels for bind mounts too. Do not recursively change ownership or labels without
+understanding the impact on host files.
 
-`proxy-secrets.json` is a file-backed Compose secret mounted only in `gateway`. It must be readable by the gateway's
-mapped UID 10003. Docker Compose file-backed secrets may retain host-file ownership and permissions, so a mode-0600
-file owned by another user will not work merely by setting Compose secret `uid`/`gid`. Grant the gateway read access
-using an appropriate host ACL or use a suitable secret provider; for rootless Podman the host-mapped UID and SELinux
-label must be used. Avoid making credentials world-readable. The file is excluded from Git and the root build context.
+`proxy-secrets.json` (copied from `proxy-secrets.example.json`) is a file-backed Compose secret mounted only in
+`gateway`. It must be readable by the gateway's mapped UID `10003`. Docker Compose file-backed secrets may retain
+host-file ownership and permissions, so a mode-0600 file owned by another user will not work merely by setting
+Compose secret `uid`/`gid`. Grant the gateway read access using an appropriate host ACL or use a suitable secret
+provider; for rootless Podman the host-mapped UID and SELinux label must be used. Avoid making credentials
+world-readable. The file is excluded from Git and the root build context.
 
 Copy files out of the workspace volume, or back in:
 
@@ -283,8 +280,8 @@ docker compose down               # stop; the volumes stay
 docker compose down -v            # stop and delete the volumes too
 ```
 
-`ca-init` and `workspace-init` must complete and `gateway` must pass its DNS and HTTP healthcheck before `app`,
-`chrome`, or `agent` starts. The launcher prints the address it detects inside the container; open the published one instead:
+`ca-init` must complete and `gateway` must pass its DNS and HTTP healthcheck before `app`, `chrome`, or `agent`
+starts. The launcher prints the address it detects inside the container; open the published one instead:
 `http://localhost:8787` on the Docker host,
 or `http://<host>:8787` from the network.
 
@@ -299,15 +296,15 @@ sh tests/container-identities.sh
 
 To check service-name resolution, DNS interception, allowed GitHub HTTPS, and rejected HTTP(S) requests against a
 running stack, run `sh tests/iron-proxy-dns.sh`. It starts the optional agent image and needs access to GitHub.
-For a host-side test without containers, set `IRON_PROXY_BIN` to the verified v0.56.0 release binary and run
-`sh tests/iron-proxy-local.sh`; this checks the proxy config, DNS, direct HTTPS, and the explicit proxy.
+For a host-side test without containers, set `IRON_PROXY_BIN` to the verified v0.61.0 release binary and run
+`sh tests/iron-proxy-local.sh`; this checks the proxy config, DNS, and direct HTTPS/HTTP interception.
 
 ## Caveats
 
 - The runtime must permit the gateway's namespaced `net.ipv4.ip_unprivileged_port_start` sysctl. Verify this and
   internal service-name resolution with your Podman Compose provider; behavior may differ from Docker Compose.
-- Iron-proxy is pinned to version 0.56.0 and its multi-architecture image digest. The Chrome base image and other
-  third-party images are not all pinned; pin them too for a fully reproducible deployment.
+- Iron-proxy is pinned to version `0.61.0` without an image digest; pin digests for `iron-proxy`, Chrome, and other
+  third-party images for a fully reproducible deployment.
 - The app image installs `git`, `ca-certificates`, `ripgrep`, and `fd-find` on a Debian base, so Pi's shell tools
   work. It does not install a browser: that is the `chrome` service.
 - The app runs with `PI_OFFLINE=1` and `PI_TELEMETRY=0` — no version checks or telemetry.
