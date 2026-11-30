@@ -17,6 +17,14 @@ x-ca-certs: &ca-certs
   volume:
     nocopy: true
 
+# Cap the container logs. Without a limit the json-file driver grows until
+# the host disk is full, which one service printing in a loop can cause.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 x-hardened: &hardened
   read_only: true
   user: "user:user"
@@ -25,6 +33,7 @@ x-hardened: &hardened
     - no-new-privileges=true
   pids_limit: 256
   restart: unless-stopped
+  logging: *default-logging
 
 secrets:
   iron-proxy:
@@ -62,6 +71,7 @@ services:
     security_opt:
       - no-new-privileges=true
     restart: "no"
+    logging: *default-logging
     environment:
       IRON_PROXY_CA_DAYS: ${IRON_PROXY_CA_DAYS:-3650}
       IRON_PROXY_CA_SUBJECT: ${IRON_PROXY_CA_SUBJECT:-/CN=Pi Pocket Iron Proxy CA}
