@@ -1,0 +1,157 @@
+# Optional overlay adding a rootless Podman sidecar for rootful Docker deployments,
+# allowing app and agent to run `podman` / `docker` commands without mounting the host socket.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.podman-sidecar.yml up -d --build
+#
+# To use a tighter seccomp profile instead of unconfined, run ./docker/podman/make-seccomp.sh
+# and set PODMAN_SECCOMP=./docker/podman/seccomp.json in .env.
+
+networks:
+  # Isolates inner containers from app, chrome, and ingress; only gateway and podman join.
+  sandbox:
+    internal: true
+    enable_ipv6: false
+
+configs:
+  podman_containers_conf:
+    file: ./docker/podman/containers.conf
+  podman_storage_conf:
+    file: ./docker/podman/storage.conf
+  podman_passwd:
+    content: |
+      root:x:0:0:root:/root:/bin/sh
+      user:x:${APP_UID:-10001}:${APP_GID:-10001}:user:/tmp:/bin/sh
+  podman_group:
+    content: |
+      root:x:0:
+      user:x:${APP_GID:-10001}:
+  podman_subuid:
+    content: |
+      user:100000:65536
+  podman_subgid:
+    content: |
+      user:100000:65536
+
+volumes:
+  podman-storage:
+  podman-sock:
+
+services:
+  gateway:
+    environment:
+      IRON_PROXY_TUNNEL_LISTEN: ":8888"
+    networks:
+      sandbox: {}
+
+  # One-shot: give fresh podman volumes to APP_UID:APP_GID before the sidecar starts.
+  podman-init:
+    image: busybox:stable
+    user: "0:0"
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt:
+      - no-new-privileges=true
+    environment:
+      OWNER: ${APP_UID:-10001}:${APP_GID:-10001}
+    command:
+      - sh
+      - -c
+      - mkdir -p /vol/podman-storage/tmp /vol/podman-storage/graph && chown "$$OWNER" /vol/podman-storage /vol/podman-storage/tmp /vol/podman-storage/graph /vol/podman-sock
+    volumes:
+      - podman-storage:/vol/podman-storage
+      - podman-sock:/vol/podman-sock
+    mem_limit: 16m
+    restart: "no"
+
+  podman:
+    image: quay.io/podman/stable:latest
+    user: "${APP_UID:-10001}:${APP_GID:-10001}"
+    read_only: true
+    cap_drop: [ALL]
+    cap_add:
+      - SETUID # newuidmap/newgidmap for multi-uid image layers
+      - SETGID
+    # no-new-privileges is intentionally omitted so setuid/file-cap newuidmap/newgidmap work.
+    security_opt:
+      - seccomp=${PODMAN_SECCOMP:-unconfined}
+      - apparmor=unconfined
+      - systempaths=unconfined
+      - label=disable
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      HOME: /tmp
+      XDG_RUNTIME_DIR: /run/user/${APP_UID:-10001}
+      CONTAINERS_CONF: /etc/containers/containers.conf
+      CONTAINERS_STORAGE_CONF: /etc/containers/storage.conf
+      SSL_CERT_FILE: /etc/iron-proxy-certs/ca-certificates.crt
+      SSL_CERT_DIR: /etc/iron-proxy-certs
+      CURL_CA_BUNDLE: /etc/iron-proxy-certs/ca-certificates.crt
+      HTTP_PROXY: http://gateway:8888
+      HTTPS_PROXY: http://gateway:8888
+      NO_PROXY: "localhost,127.0.0.1,gateway"
+    command:
+      - sh
+      - -c
+      - rm -f /run/podman/podman.sock && exec podman system service --time=0 unix:///run/podman/podman.sock
+    configs:
+      - source: podman_containers_conf
+        target: /etc/containers/containers.conf
+      - source: podman_storage_conf
+        target: /etc/containers/storage.conf
+      - source: podman_passwd
+        target: /etc/passwd
+      - source: podman_group
+        target: /etc/group
+      - source: podman_subuid
+        target: /etc/subuid
+      - source: podman_subgid
+        target: /etc/subgid
+    tmpfs:
+      - /tmp:rw,nosuid,size=256m
+      - /run/user/${APP_UID:-10001}:rw,nosuid,noexec,size=64m,uid=${APP_UID:-10001},gid=${APP_GID:-10001},mode=0700
+    volumes:
+      - ca-public:/etc/iron-proxy-certs:ro
+      - podman-storage:/storage
+      - podman-sock:/run/podman
+      - pi-workspace:/workspace
+    healthcheck:
+      test: ["CMD-SHELL", "test -S /run/podman/podman.sock"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    depends_on:
+      ca-init:
+        condition: service_completed_successfully
+      podman-init:
+        condition: service_completed_successfully
+      gateway:
+        condition: service_healthy
+    mem_limit: 2g
+    cpus: 2.0
+    pids_limit: 2048
+    restart: unless-stopped
+    networks:
+      sandbox: {}
+
+  app:
+    depends_on:
+      podman:
+        condition: service_healthy
+    environment:
+      CONTAINER_HOST: unix:///run/podman/podman.sock
+      DOCKER_HOST: unix:///run/podman/podman.sock
+    volumes:
+      - podman-sock:/run/podman
+
+  agent:
+    depends_on:
+      podman:
+        condition: service_healthy
+    environment:
+      CONTAINER_HOST: unix:///run/podman/podman.sock
+      DOCKER_HOST: unix:///run/podman/podman.sock
+    volumes:
+      - podman-sock:/run/podman

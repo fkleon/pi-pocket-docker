@@ -11,8 +11,12 @@ COPY --from=node /usr/local/lib /usr/local/lib
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates git \
-      ripgrep fd-find libatomic1 \
+      ripgrep fd-find libatomic1 podman-remote \
     && ln -s /bin/fdfind /bin/fd \
+    && ln -s /usr/bin/podman-remote /usr/local/bin/podman \
+    && ln -s /usr/bin/podman-remote /usr/local/bin/docker \
+    && mkdir -p /run/podman \
+    && ln -s /run/podman/podman.sock /run/docker.sock \
     && rm -rf /var/lib/apt/lists/*
 
 ENV NODE_ENV=production
