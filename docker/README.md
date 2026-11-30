@@ -16,7 +16,9 @@ docker compose -f docker-compose.podman.yml up --build # Podman (explicit HTTP p
 Then open the published address on the Docker host: <http://localhost:8787>.
 
 This page describes the stack. The development sandbox runs a separate container runtime sidecar, which this
-stack does not use; [`SIDECAR.md`](SIDECAR.md) describes it and how to keep it off the host's network.
+stack does not use; [`SIDECAR.md`](SIDECAR.md) describes it and how to keep it off the host's network. How the
+sandbox was tested from the inside, and what those results do and do not cover, is in
+[`SANDBOX-TESTING.md`](SANDBOX-TESTING.md).
 
 ## Requirements
 
@@ -133,6 +135,8 @@ So the dummy parent carries container-to-container frames only, which is what Do
 
 `ingress` keeps its `frontend` bridge, and that bridge is what publishes 8787; macvlan does not carry published ports. Docker Desktop does not support macvlan, and Docker does not support it in rootless mode.
 
+`tests/host-isolation.sh` checks this on a running stack: it sweeps the sandbox subnet and fails on any responder
+that is not a stack container, so it catches a host address wherever it appears.
 
 ## Chrome DevTools
 
@@ -343,6 +347,11 @@ sh tests/container-identities.sh
 # For Podman:
 COMPOSE_ENGINE=podman COMPOSE_FILE=docker-compose.podman.yml sh tests/container-identities.sh
 ```
+
+To check that nothing in the sandbox reaches the host while its own services still work, run
+`sh tests/host-isolation.sh` (add `COMPOSE_ENGINE=podman COMPOSE_FILE=docker-compose.podman.yml` for Podman). It
+sweeps `172.28.0.0/24` and takes about 10 seconds; [`SANDBOX-TESTING.md`](SANDBOX-TESTING.md) records the wider
+manual testing behind it.
 
 To check service-name resolution, DNS interception, allowed GitHub HTTPS, and rejected HTTP(S) requests against a
 running Docker stack (`docker-compose.yml`), run `sh tests/iron-proxy-dns.sh`. It starts the optional agent image and
