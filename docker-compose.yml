@@ -29,7 +29,6 @@ x-hardened: &hardened # Read-only root filesystem
     - no-new-privileges=true
   pids_limit: 256
   restart: unless-stopped
-  environment: *ca-environment
 
 # Internal service configuration template
 x-internal: &internal
@@ -100,7 +99,6 @@ services:
       - source: iron_proxy_conf
         target: /etc/iron-proxy.yaml
     volumes:
-      - *ca-certs
       - ca-private:/run/iron-proxy:ro
     depends_on:
       ca-init:
@@ -139,6 +137,7 @@ services:
         condition: service_healthy
     # Run with init to reap zombie processes
     init: true
+    environment: *ca-environment
     command:
       - --disable-gpu
       - --user-data-dir=/home/user/chrome
@@ -170,8 +169,6 @@ services:
     image: local/pi-pocket:${PI_POCKET_VERSION:-latest}
     environment:
       <<: *ca-environment
-      # Egress config
-      NODE_OPTIONS: "--use-system-ca"
       # App config
       PI_POCKET_BROWSER_URL: http://chrome:9222
       #PI_POCKET_BROWSER_URL: http://172.28.0.10:9222
@@ -247,8 +244,6 @@ services:
     <<: *hardened
     image: nginxinc/nginx-unprivileged:alpine
     user: nginx:nginx
-    volumes:
-      - *ca-certs
     configs:
       - source: ingress_conf
         target: /etc/nginx/conf.d/default.conf

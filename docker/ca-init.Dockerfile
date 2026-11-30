@@ -7,7 +7,6 @@ RUN apt-get update \
 RUN groupadd --gid 10003 user \
     && useradd --uid 10003 --gid user --home-dir /home/user --no-create-home --shell /bin/sh user \
     && mkdir -p /home/user /ca-private /ca-public \
-    && touch /ca-private/.ca-volume-init /ca-public/.ca-volume-init \
     && chown -R user:user /home/user /ca-private /ca-public \
     && chmod 700 /home/user /ca-private \
     && chmod 755 /ca-public

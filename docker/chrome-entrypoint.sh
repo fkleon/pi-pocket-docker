@@ -1,14 +1,8 @@
 #!/bin/sh
 set -eu
 
-# Older Chromium releases prefer an existing legacy NSS database.
-if [ -d "$HOME/.pki/nssdb" ]; then
-  db=$HOME/.pki/nssdb
-else
-  db=$HOME/.local/share/pki/nssdb
-fi
+db=$HOME/.local/share/pki/nssdb
 mkdir -p "$db"
-rm -f "$db/.nss-volume-init"
 if [ ! -e "$db/cert9.db" ]; then
   certutil -d "sql:$db" -N --empty-password
 fi

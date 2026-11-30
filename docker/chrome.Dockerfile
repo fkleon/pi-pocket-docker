@@ -12,7 +12,6 @@ RUN test "$APP_UID" -gt 0 && test "$APP_GID" -gt 0 \
     && groupadd --gid ${APP_GID} user \
     && useradd --uid ${APP_UID} --gid ${APP_GID} --home-dir /home/user --no-create-home --shell /bin/sh user \
     && mkdir -p /home/user/.local/share/pki/nssdb /home/user/chrome \
-    && touch /home/user/.local/share/pki/nssdb/.nss-volume-init \
     && chown -R user:user /home/user \
     && chmod 700 /home/user
 ENV HOME=/home/user

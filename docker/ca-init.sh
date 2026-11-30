@@ -12,7 +12,6 @@ umask 077
 mkdir -p "$private" "$public"
 exec 9>"$private/.lock"
 flock 9
-rm -f "$private/.ca-volume-init"
 # Only the initializer and gateway share this UID; clients never mount it.
 chmod 700 "$private"
 chmod 755 "$public"
@@ -62,26 +61,15 @@ printf '\n' >> "$work/ca-certificates.crt"
 cat "$cert" >> "$work/ca-certificates.crt"
 chmod 644 "$work/ca-certificates.crt"
 # Do not disrupt existing clients when another Compose invocation starts ca-init.
-# Check all files and links, not only the bundle, so an incomplete store is repaired.
-same=yes
-for file in "$work"/*; do
-  destination=$public/$(basename "$file")
-  if [ -L "$file" ]; then
-    [ -L "$destination" ] && [ "$(readlink "$file")" = "$(readlink "$destination")" ] || same=no
-  else
-    [ -f "$destination" ] && cmp -s "$file" "$destination" || same=no
-  fi
-done
-work_count=$(find "$work" -maxdepth 1 \( -type f -o -type l \) | wc -l)
-public_count=$(find "$public" -maxdepth 1 \( -type f -o -type l \) | wc -l)
-[ "$work_count" = "$public_count" ] || same=no
-if [ "$same" = no ]; then
-  # Services wait for initialization. Stop the stack before changing its roots.
-  find "$public" -maxdepth 1 \( -type f -o -type l \) -delete
-  cp -a "$work"/. "$public"/
-  echo 'Published the system and Iron-proxy CA trust store.'
-else
+if [ -f "$public/iron-proxy.pem" ] && [ -f "$public/ca-certificates.crt" ] \
+  && cmp -s "$work/iron-proxy.pem" "$public/iron-proxy.pem" \
+  && cmp -s "$work/ca-certificates.crt" "$public/ca-certificates.crt" \
+  && openssl verify -no-CAfile -no-CAstore -CApath "$public" "$cert" >/dev/null 2>&1; then
   echo 'System and Iron-proxy CA trust store is unchanged.'
+else
+  # Atomic per-file replacement on the same filesystem avoids an empty /etc/ssl/certs window.
+  mv -f "$work"/* "$public"/
+  echo 'Published the system and Iron-proxy CA trust store.'
 fi
 rm -rf "$work"
 trap - EXIT HUP INT TERM
