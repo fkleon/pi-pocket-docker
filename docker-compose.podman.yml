@@ -1,0 +1,126 @@
+name: pi-pocket
+
+# Podman stack: aardvark-dns does not forward external DNS queries on
+# internal: true networks, so clients use the explicit HTTP proxy on :8888.
+x-proxy-environment: &proxy-environment
+  HTTP_PROXY: http://gateway:8888
+  HTTPS_PROXY: http://gateway:8888
+  NO_PROXY: "localhost,127.0.0.1,172.28.0.10,app,gateway,chrome"
+
+x-internal: &internal
+  depends_on:
+    gateway:
+      condition: service_healthy
+  networks:
+    internal:
+
+secrets:
+  iron-proxy:
+    file: proxy-secrets.json
+
+networks:
+  internal:
+    internal: true
+    enable_ipv6: false
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+  edge:
+    enable_ipv6: false
+  frontend:
+    enable_ipv6: false
+
+configs:
+  iron_proxy_conf:
+    file: ./docker/iron-proxy.yaml
+  ingress_conf:
+    file: ./docker/nginx.conf
+
+services:
+  ca-init:
+    extends:
+      file: docker-compose.base.yml
+      service: ca-init
+
+  gateway:
+    extends:
+      file: docker-compose.base.yml
+      service: gateway
+    depends_on:
+      ca-init:
+        condition: service_completed_successfully
+    environment:
+      IRON_PROXY_TUNNEL_LISTEN: "172.28.0.11:8888"
+    networks:
+      internal:
+        ipv4_address: 172.28.0.11
+      edge:
+
+  chrome:
+    <<: *internal
+    extends:
+      file: docker-compose.base.yml
+      service: chrome
+    environment: *proxy-environment
+    command:
+      - --disable-gpu
+      - --enable-unsafe-swiftshader
+      - --user-data-dir=/tmp/chrome
+      - --proxy-server=http://gateway:8888
+    networks:
+      internal:
+        ipv4_address: 172.28.0.10
+
+  app:
+    <<: *internal
+    extends:
+      file: docker-compose.base.yml
+      service: app
+    environment:
+      <<: *proxy-environment
+      NODE_USE_ENV_PROXY: 1
+    depends_on:
+      ca-init:
+        condition: service_completed_successfully
+      gateway:
+        condition: service_healthy
+      chrome:
+        condition: service_started
+
+  agent:
+    <<: *internal
+    extends:
+      file: docker-compose.base.yml
+      service: agent
+    profiles:
+      - agent
+    environment: *proxy-environment
+    depends_on:
+      ca-init:
+        condition: service_completed_successfully
+      gateway:
+        condition: service_healthy
+
+  ingress:
+    extends:
+      file: docker-compose.base.yml
+      service: ingress
+    depends_on:
+      - app
+    networks:
+      - frontend
+      - internal
+
+volumes:
+  ca-private:
+  ca-public:
+  chrome-nssdb:
+  pi-home:
+  pi-pocket-data:
+  pi-data:
+  pi-workspace:
+    driver: local
+    driver_opts:
+      type: none
+      device: ${PI_WORKSPACE_DIR:-./workspace}
+      o: bind

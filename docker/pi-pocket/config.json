@@ -11,5 +11,8 @@
 			"lastSeen": 1792443633103
 		}
 	],
-	"enabledExtensions": ["mcp.ts"]
+	"enabledExtensions": ["mcp.ts"],
+	"disabledExtensions": [
+		"updates.ts"
+	]
 }
