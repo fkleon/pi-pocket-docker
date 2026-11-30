@@ -44,41 +44,6 @@ services:
       sandbox:
         ipv4_address: 172.29.0.2
 
-  # One-shot: prepare the volumes for the uid split. The sidecar runs as its own
-  # uid, and app/agent reach its socket through APP_GID instead of owning it.
-  podman-init:
-    image: busybox:stable
-    user: "0:0"
-    network_mode: none
-    read_only: true
-    cap_drop: [ALL]
-    # CHOWN to hand the volumes to the sidecar uid, FOWNER to chmod what it no
-    # longer owns after that, DAC_OVERRIDE to re-enter a 0700 volume on restart,
-    # FSETID to keep the setgid bit on /vol/podman-sock when gid != 0.
-    cap_add: [CHOWN, FOWNER, DAC_OVERRIDE, FSETID]
-    security_opt:
-      - no-new-privileges=true
-    environment:
-      PODMAN_OWNER: ${PODMAN_UID:-10002}:${PODMAN_GID:-10002}
-      SOCKET_GROUP: ${APP_GID:-10001}
-    command:
-      - sh
-      - -c
-      - |
-        set -eu
-        mkdir -p /vol/podman-storage/tmp /vol/podman-storage/graph
-        chown "$$PODMAN_OWNER" /vol/podman-storage /vol/podman-storage/tmp /vol/podman-storage/graph
-        chmod 0700 /vol/podman-storage /vol/podman-storage/graph
-        chown "$$PODMAN_OWNER" /vol/podman-sock
-        chgrp "$$SOCKET_GROUP" /vol/podman-sock
-        chmod 2770 /vol/podman-sock
-    volumes:
-      - podman-storage:/vol/podman-storage
-      - podman-sock:/vol/podman-sock
-    mem_limit: 16m
-    restart: "no"
-    logging: *default-logging
-
   podman:
     build:
       context: ./docker
@@ -142,8 +107,6 @@ services:
       retries: 12
     depends_on:
       ca-init:
-        condition: service_completed_successfully
-      podman-init:
         condition: service_completed_successfully
       gateway:
         condition: service_healthy
