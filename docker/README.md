@@ -1,14 +1,16 @@
 # Running Pi Pocket with Docker Compose
 
-`docker-compose.yml` at the repository root runs Pi Pocket with a browser of its own and gates every outbound
-request through an allowlist. The app runs unprivileged on a read-only root filesystem, with a separate browser.
-The MITM egress proxy also handles DNS interception. Only the reverse proxy is reachable from outside. A one-shot initializer
-generates the egress CA on first startup and shares its public trust store through a named volume.
+`docker-compose.yml` (for Docker, using transparent DNS interception) and `docker-compose.podman.yml` (for Podman,
+using an explicit HTTP/HTTPS proxy on `:8888`) at the repository root run Pi Pocket with a browser of its own and
+gate every outbound request through an allowlist. The app runs unprivileged on a read-only root filesystem, with a
+separate browser. Only the reverse proxy is reachable from outside. A one-shot initializer generates the egress CA on
+first startup and shares its public trust store through a named volume.
 
 This page describes the stack. The short version is in the repository's README:
 
 ```bash
-docker compose up --build
+docker compose up --build                              # Docker (transparent DNS interception)
+docker compose -f docker-compose.podman.yml up --build # Podman (explicit HTTP proxy :8888)
 ```
 
 Then open the published address on the Docker host: <http://localhost:8787>.
@@ -66,12 +68,12 @@ reachable from the host.
                  │                                   │
                  └───────────────┬───────────────────┘
                                  ▼
-                      ┌───────────────────────┐
-                      │ gateway               │
-                      │ iron-proxy .11        │
-                      │ DNS :53               │
-                      │ direct HTTP(S) :80/443│
-                      └───────────┬───────────┘
+                      ┌───────────────────────────┐
+                      │ gateway                   │
+                      │ iron-proxy .11            │
+                      │ Docker: DNS :53 + :80/443 │
+                      │ Podman: proxy :8888       │
+                      └─────────────┬─────────────┘
   ────────────────────────────────┼──────────────────────────────────
   edge · the only network with a route to the internet
   ────────────────────────────────┼──────────────────────────────────
@@ -84,15 +86,16 @@ gateway; it is not started by the default `docker compose up`.
 
 What can talk to what:
 
-| From                     | To          | Port   | What                                     |
-|--------------------------|-------------|--------|------------------------------------------|
-| host                     | `ingress`   | 8787   | the published app                        |
-| `ingress`                | `app`       | 8787   | reverse proxy                            |
-| `app`                    | `chrome`    | 9222   | the DevTools protocol                    |
-| `app`, `agent`, `chrome` | `gateway`   | 53/UDP | DNS interception                         |
-| `app`, `agent`, `chrome` | `gateway`   | 80/443 | DNS-intercepted direct HTTP/HTTPS        |
-| `gateway`                | internet    | 80/443 | allowed HTTP and HTTPS upstream requests |
-| `gateway`                | runtime DNS | 53     | upstream lookups for proxy requests      |
+| From                     | To          | Port   | What                                            |
+|--------------------------|-------------|--------|-------------------------------------------------|
+| host                     | `ingress`   | 8787   | the published app                               |
+| `ingress`                | `app`       | 8787   | reverse proxy                                   |
+| `app`                    | `chrome`    | 9222   | the DevTools protocol                           |
+| `app`, `agent`, `chrome` | `gateway`   | 53/UDP | DNS interception (`docker-compose.yml`)         |
+| `app`, `agent`, `chrome` | `gateway`   | 80/443 | DNS-intercepted HTTP/HTTPS (`docker-compose.yml`) |
+| `app`, `agent`, `chrome` | `gateway`   | 8888   | explicit HTTP/HTTPS proxy (`docker-compose.podman.yml`) |
+| `gateway`                | internet    | 80/443 | allowed HTTP and HTTPS upstream requests        |
+| `gateway`                | runtime DNS | 53     | upstream lookups for proxy requests             |
 
 What cannot happen:
 
@@ -101,20 +104,23 @@ What cannot happen:
 - `chrome`'s DevTools port 9222 is never published, and the endpoint has no authentication.
 - 8787 is the only published port, and only `ingress` is on `frontend`.
 
-## DNS and the egress allowlist
+## DNS, explicit proxy, and the egress allowlist
 
-The runtime's embedded DNS resolves Compose service names. External A queries from the internal services go to
-Iron-proxy at `172.28.0.11` and receive that same address, **including names not on the allowlist**. If changing
-this address, update the gateway's Compose IP, client DNS setting, healthcheck and `docker/iron-proxy.yaml` together. The listener is
-UDP-only and returns no AAAA address for intercepted names. This differs from dnsmasq: DNS no longer returns
-NXDOMAIN for unlisted domains or the real address for listed ones. The gateway itself uses the runtime's upstream
-resolver, not its own listener, so it can resolve real upstream addresses, including local names supplied by your
-host's DNS.
+Two Compose files select the egress routing mode while sharing `docker/iron-proxy.yaml`:
 
-Clients connect directly to DNS-intercepted addresses on ports 80/443; `docker/iron-proxy.yaml` enforces the
-HTTP/HTTPS allowlist, and an unlisted request is rejected by the proxy, not DNS.
-Other direct internet traffic remains blocked by the internal network. Tools that need real DNS answers, DNS over
-TCP, or non-HTTP protocols need a different arrangement. The proxy's DNS interception is not a DNS allowlist.
+- **`docker-compose.yml` (Docker — transparent DNS interception):** Docker's embedded DNS (`127.0.0.11`) resolves
+  Compose service names and forwards external queries to Iron-proxy at `172.28.0.11`. External A queries return
+  `172.28.0.11`, **including names not on the allowlist** (the listener is UDP-only and returns no AAAA address for
+  intercepted names). Clients connect directly to `172.28.0.11` on ports 80/443 without `HTTP_PROXY` env vars.
+- **`docker-compose.podman.yml` (Podman — explicit HTTP proxy):** Podman's `aardvark-dns` refuses to forward external
+  DNS queries on `internal: true` networks, so `docker-compose.podman.yml` enables `IRON_PROXY_TUNNEL_LISTEN=172.28.0.11:8888`
+  on `gateway` and configures `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY`, `NODE_USE_ENV_PROXY=1`, and Chrome's
+  `--proxy-server=http://gateway:8888` so clients resolve `gateway` locally and send `CONNECT` / HTTP requests to `:8888`.
+
+In both modes, `docker/iron-proxy.yaml` enforces the HTTP/HTTPS allowlist; an unlisted request is rejected by the
+proxy, not DNS. `gateway` itself uses the runtime's upstream resolver, not its own interception listener, so it can
+resolve real upstream addresses, including local names supplied by your host's DNS. Other direct internet traffic
+remains blocked by the internal network.
 
 The defaults allow `radius.earendil.com`, `radius.pi.dev`, `pi.dev`, the listed GitHub hosts, the local Git host and
 `api.typesafe.ai`. Edit the transform's `domains` or rules for your providers; the same file also configures secret
@@ -291,11 +297,13 @@ stack, build the optional agent and run:
 ```bash
 docker compose --profile agent build agent
 sh tests/container-identities.sh
-# For Podman, use COMPOSE_ENGINE=podman sh tests/container-identities.sh
+# For Podman:
+COMPOSE_ENGINE=podman COMPOSE_FILE=docker-compose.podman.yml sh tests/container-identities.sh
 ```
 
 To check service-name resolution, DNS interception, allowed GitHub HTTPS, and rejected HTTP(S) requests against a
-running stack, run `sh tests/iron-proxy-dns.sh`. It starts the optional agent image and needs access to GitHub.
+running Docker stack (`docker-compose.yml`), run `sh tests/iron-proxy-dns.sh`. It starts the optional agent image and
+needs access to GitHub.
 For a host-side test without containers, set `IRON_PROXY_BIN` to the verified v0.61.0 release binary and run
 `sh tests/iron-proxy-local.sh`; this checks the proxy config, DNS, and direct HTTPS/HTTP interception.
 

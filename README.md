@@ -10,7 +10,9 @@ The egress-proxy CA is generated automatically on first startup:
 git clone --recurse-submodules <repository-url>
 cd pi-pocket-docker
 cp proxy-secrets.example.json proxy-secrets.json
-docker compose up --build
+docker compose up --build          # Docker (transparent DNS interception)
+# or for Podman (explicit HTTP proxy :8888, since aardvark-dns blocks forwarding on internal networks):
+docker compose -f docker-compose.podman.yml up --build
 ```
 
 If you already cloned without submodules, initialize it before building:

@@ -3,7 +3,8 @@
 # (default) or podman; the selected engine's Compose provider is used.
 set -eu
 engine=${COMPOSE_ENGINE:-docker}
-compose() { "$engine" compose "$@"; }
+file=${COMPOSE_FILE:-docker-compose.yml}
+compose() { "$engine" compose -f "$file" "$@"; }
 check_nonroot='test "$(id -u)" -ne 0 &&
   test "$(awk "/^CapEff:/ {print \$2}" /proc/self/status | tr -d 0)" = ""'
 check_user="$check_nonroot"' && test "$HOME" = /home/user &&
