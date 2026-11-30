@@ -15,10 +15,11 @@ docker compose -f docker-compose.podman.yml up --build # Podman (explicit HTTP p
 
 Then open the published address on the Docker host: <http://localhost:8787>.
 
-This page describes the stack. The development sandbox runs a separate container runtime sidecar, which this
-stack does not use; [`SIDECAR.md`](SIDECAR.md) describes it and how to keep it off the host's network. How the
-sandbox was tested from the inside, and what those results do and do not cover, is in
-[`SANDBOX-TESTING.md`](SANDBOX-TESTING.md).
+This page describes the stack. The development sandbox runs a separate container runtime sidecar outside this
+repository's Compose files; [`SIDECAR.md`](SIDECAR.md) describes it and how to keep it off the host's network. (For
+running nested containers from `app` or `agent` in rootful Docker deployments, see the optional
+[`docker-compose.podman-sidecar.yml`](../docker-compose.podman-sidecar.yml) overlay below.) How the sandbox was
+tested from the inside, and what those results do and do not cover, is in [`SANDBOX-TESTING.md`](SANDBOX-TESTING.md).
 
 ## Requirements
 
@@ -29,14 +30,15 @@ sandbox was tested from the inside, and what those results do and do not cover, 
 
 ## Services
 
-| Service   | Built from / image                   | Networks           | Purpose                                                     |
-|-----------|--------------------------------------|--------------------|-------------------------------------------------------------|
-| `ca-init` | `docker/ca-init.Dockerfile`          | none               | one-shot CA and system trust-store initialization           |
-| `gateway` | `ironsh/iron-proxy:0.61.0`           | internal, edge     | DNS interception and allowlisted HTTP/HTTPS MITM proxy      |
-| `chrome`  | `docker/chrome.Dockerfile`           | internal           | browser with the proxy CA imported into its NSS database    |
-| `app`     | `docker/app.Dockerfile`              | internal           | Pi Pocket                                                   |
-| `agent`   | `docker/agent.Dockerfile`            | internal           | optional interactive Pi CLI, sharing sign-ins and workspace |
-| `ingress` | `nginxinc/nginx-unprivileged:alpine` | frontend, internal | reverse proxy; the only published port                      |
+| Service       | Built from / image                        | Networks           | Purpose                                                               |
+|---------------|-------------------------------------------|--------------------|-----------------------------------------------------------------------|
+| `ca-init`     | `docker/ca-init.Dockerfile`               | none               | one-shot CA and system trust-store initialization                     |
+| `gateway`     | `ironsh/iron-proxy:0.61.0`                | internal, edge (+ sandbox with sidecar) | DNS interception and allowlisted HTTP/HTTPS MITM proxy |
+| `chrome`      | `docker/chrome.Dockerfile`                | `service:app`      | browser with the proxy CA imported into its NSS database              |
+| `app`         | `docker/app.Dockerfile`                   | internal           | Pi Pocket                                                             |
+| `agent`       | `docker/agent.Dockerfile`                 | internal           | optional interactive Pi CLI, sharing sign-ins and workspace           |
+| `ingress`     | `nginx/nginx-unprivileged:1.31.10-alpine-perl` | frontend, internal | reverse proxy; the only published port                           |
+| `podman`      | `docker/podman-sidecar.Dockerfile`        | sandbox            | optional (`docker-compose.podman-sidecar.yml`); rootless Podman daemon |
 
 ## Network isolation
 
@@ -71,7 +73,7 @@ reachable from the host.
                                  ▼
                       ┌───────────────────────────┐
                       │ gateway                   │
-                      │ iron-proxy .11            │
+                      │ iron-proxy .2             │
                       │ Docker: DNS :53 + :80/443 │
                       │ Podman: proxy :8888       │
                       └─────────────┬─────────────┘
@@ -83,7 +85,9 @@ reachable from the host.
 ```
 
 The optional `agent` service joins `internal` only. Like the app, it reaches the internet through the allowlisted
-gateway; it is not started by the default `docker compose up`.
+gateway; it is not started by the default `docker compose up`. When `docker-compose.podman-sidecar.yml` is layered on
+top of `docker-compose.yml`, a separate `sandbox` network (`172.29.0.0/24`, `macvlan` on a host dummy link) connects
+only `podman` (`172.29.0.10`) and `gateway` (`172.29.0.2:8888`).
 
 What can talk to what:
 
@@ -95,6 +99,7 @@ What can talk to what:
 | `app`, `agent`, `chrome` | `gateway`   | 53/UDP | DNS interception (`docker-compose.yml`)         |
 | `app`, `agent`, `chrome` | `gateway`   | 80/443 | DNS-intercepted HTTP/HTTPS (`docker-compose.yml`) |
 | `app`, `agent`, `chrome` | `gateway`   | 8888   | explicit HTTP/HTTPS proxy (`docker-compose.podman.yml`) |
+| `podman` (optional)      | `gateway`   | 8888   | explicit HTTP/HTTPS proxy (`docker-compose.podman-sidecar.yml`) |
 | `gateway`                | internet    | 80/443 | allowed HTTP and HTTPS upstream requests        |
 | `gateway`                | runtime DNS | 53     | upstream lookups for proxy requests             |
 
@@ -243,6 +248,8 @@ configuration and CA:
 - `docker/iron-proxy.yaml` — Iron-proxy listeners, CA paths, and initial host allowlist.
 - `docker/ca-init.sh` and `docker/ca-init.Dockerfile` — initialize the CA and public trust store at startup.
 - `docker/chrome-entrypoint.sh` — imports the current CA into Chrome's NSS database before launching.
+- `docker-compose.podman-sidecar.yml`, `docker/podman-sidecar.Dockerfile`, and `docker/podman/` — optional rootless
+  Podman sidecar overlay for rootful Docker deployments.
 - A remote extension (`whimsical.ts`) is fetched from GitHub at build time.
 
 ## Run the Pi CLI
@@ -260,6 +267,101 @@ The container targets `linux/amd64`, is available only on the internal network, 
 gateway for egress. On other host architectures it needs container-runtime emulation. `docker compose up` without the
 `agent` profile does not start it.
 
+## Podman sidecar (running containers from `app` / `agent`)
+
+For **rootful Docker** deployments (`docker-compose.yml` only — do not combine with `docker-compose.podman.yml`),
+`docker-compose.podman-sidecar.yml` adds a rootless `podman` sidecar service and exposes its Unix socket
+(`/run/podman/podman.sock`, symlinked at `/var/run/docker.sock`) to `app` and `agent`:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.podman-sidecar.yml up -d --build
+```
+
+Both `app` and `agent` include `podman-remote` (with `podman` and `docker` symlinks) and `DOCKER_HOST` /
+`CONTAINER_HOST` pointing at the sidecar socket.
+
+### Sidecar network, proxy, and TLS trust
+
+`podman` joins only the `sandbox` network (`172.29.0.0/24`), which uses `driver: macvlan` (`internal: true`, no
+`parent`) just like `internal` in `docker-compose.yml`. Because `pasta` translates inner-container traffic into the
+sidecar's network namespace, keeping `sandbox` on an isolated `macvlan` segment prevents both `podman` (`172.29.0.10`)
+and inner containers from reaching host `0.0.0.0` services via a bridge gateway. `gateway` joins `sandbox` at
+`172.29.0.2` and binds its explicit HTTP proxy only there (`IRON_PROXY_TUNNEL_LISTEN=172.29.0.2:8888`). Uncomment the
+container registry domains you need in `docker/iron-proxy.yaml` before pulling images.
+
+Because `app` (`internal`) and `podman` (`sandbox`) share no network, inner containers cannot reach `app:8787`,
+`chrome:9222`, or `ingress`, and `app` cannot connect to ports published (`-p`) on `podman`'s network interface.
+
+Note how TLS trust works for pulls vs. inner containers:
+
+- `podman` mounts `ca-public` at `/etc/iron-proxy-certs:ro` and sets `SSL_CERT_FILE` / `SSL_CERT_DIR` /
+  `CURL_CA_BUNDLE`, so `podman pull` trusts the Iron-proxy MITM CA.
+- `http_proxy = true` in `docker/podman/containers.conf` passes `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` into inner
+  containers, **not** `SSL_CERT_FILE` or `/etc/iron-proxy-certs`. HTTPS inside inner containers (for example `apk`,
+  `apt`, `curl`, or `pip` during `docker build` or `docker run`) fails certificate verification unless you explicitly
+  mount and configure the CA inside the inner container. Remember that `-v SRC:DST` resolves `SRC` on the `podman`
+  sidecar (`/etc/iron-proxy-certs`), not on `app` (`/etc/ssl/certs`).
+
+Because nested rootless containers require creating user namespaces and mounting `/proc` and overlayfs, the `podman`
+sidecar relaxes `no-new-privileges`, adds `SETUID`/`SETGID` (for `newuidmap`/`newgidmap`), sets `apparmor=unconfined`
+and `systempaths=unconfined`, mounts `/dev/net/tun`, and disables kernel keyrings (`keyring = false` in
+`docker/podman/containers.conf` so `crun` does not call `keyctl`).
+
+### The sidecar runs as its own uid
+
+The sidecar does not run as `APP_UID`. It runs as `PODMAN_UID` (default `10002`, `PODMAN_GID` default `10002`), and
+`app`/`agent` reach its socket through `APP_GID` instead of owning it:
+
+```
+/storage                 10002:10002  0700   graphroot, unreachable for app/agent
+/run/podman              10002:10001  2770   setgid, so the socket inherits APP_GID
+/run/podman/podman.sock  10002:10001  0660   app/agent connect through the group
+```
+
+`docker/podman-sidecar.Dockerfile` bakes the uid, directory ownership, `setgid` (`2770`) on `/run/podman`, and the
+supplementary `APP_GID` group into the image (which Docker copies onto fresh `podman-storage` and `podman-sock`
+volumes), while `docker/podman/entrypoint.sh` ensures `/run/podman/podman.sock` gets group `APP_GID` and mode `0660`
+once `podman system service` binds it (since `podman system service` forces `0600` regardless of `umask`). Set
+`PODMAN_UID` / `PODMAN_GID` in `.env` to move the sidecar to another uid — do not set them to `APP_UID`/`APP_GID`
+(`10001`) or `10003` (`gateway`/`ca-init`), and remove `podman-storage` and `podman-sock` (`docker volume rm`) if
+changing `PODMAN_UID`, `PODMAN_GID`, or `APP_GID` on an existing stack so Docker recreates them with the new IDs.
+
+What this gains: `app` and `agent` are no longer the same user as the sidecar, so they cannot read or `ptrace` its
+process. That process holds the API state and any registry credential used for a pull, and it previously ran as their
+uid.
+
+What it does not gain: an inner container started through the socket runs as root inside the sidecar's user
+namespace, which maps to `PODMAN_UID`. It can still write the graphroot, for example with `-v /:/host`, because the
+socket lets the caller choose mounts. The uid split separates the agent from the sidecar's process, not from what a
+container it starts can reach. Only a filtering socket proxy, or no socket at all, closes that.
+
+By default, the sidecar uses the committed `docker/podman/seccomp.json` profile (pinned to `moby/profiles`
+`seccomp/v0.3.0`), keeping Docker's default seccomp allowlist while adding only the syscalls needed for rootless
+nesting. Override `PODMAN_SECCOMP` if needed, or refresh the file with:
+
+```bash
+./docker/podman/make-seccomp.sh
+```
+
+Compared with Docker's default seccomp profile, `docker/podman/seccomp.json` adds one `SCMP_ACT_ALLOW` rule for 17
+syscalls:
+
+- **User namespaces and rootfs switching:** `unshare`, `setns`, `clone`, `clone3`, `chroot`, `pivot_root`
+- **Mounting inside the child namespace:** `mount`, `umount2`, `open_tree`, `move_mount`, `mount_setattr`, `fsopen`,
+  `fsconfig`, `fsmount`, `fspick`
+- **Inner container hostname/domain (`crun`):** `sethostname`, `setdomainname`
+
+Everything else blocked by Docker's default profile (`bpf`, `kexec_load`, `perf_event_open`, `keyctl`, module loading,
+reboot, etc.) stays blocked on the sidecar—unlike `seccomp=unconfined`. Allowing `unshare`/`clone`/`clone3` does
+expose kernel user-namespace attack surface on the sidecar, and anyone with access to `podman.sock` controls flags
+(including `--security-opt`) for inner containers, though inner containers remain unprivileged relative to the host.
+
+The sidecar mounts `./workspace:/workspace` (not `pi-home`, `pi-data`, `pi-pocket-data`, `ca-private`, or
+`proxy-secrets.json`). Because `podman` runs as `PODMAN_UID` (`10002`) with `APP_GID` (`10001`) as a supplementary
+group, inner containers can read `0755`/`0644` files created by `app`/`agent`, while writing to `/workspace` requires
+group-writable permissions (`0775`/`0664`), and files created by inner containers are owned by `10002` (or subordinate
+UIDs `100000+` when running non-root inside the container).
+
 ## Data and the workspace
 
 Named volumes hold internal stack state, and `./workspace` (or `PI_WORKSPACE_DIR`) is bind-mounted into `/workspace`:
@@ -272,14 +374,18 @@ Named volumes hold internal stack state, and `./workspace` (or `PI_WORKSPACE_DIR
 | `pi-workspace`   | `/workspace`                        | host bind mount to `${PI_WORKSPACE_DIR:-./workspace}`                   |
 | `chrome-nssdb`   | `/home/user/.local/share/pki/nssdb` | Chrome's writable NSS certificate database                              |
 | `ca-private`     | `/run/iron-proxy` (gateway)         | CA signing key and certificate                                          |
-| `ca-public`      | `/etc/ssl/certs`                    | public system roots and proxy CA; regenerated by `ca-init`              |
+| `ca-public`      | `/etc/ssl/certs` (`/etc/iron-proxy-certs` on `podman`) | public system roots and proxy CA; regenerated by `ca-init` |
+| `podman-storage` | `/storage` (optional `podman`)      | rootless Podman image layers and container storage                      |
+| `podman-sock`    | `/run/podman` (optional sidecar)    | shared Podman API socket directory (`podman`, `app`, `agent`)           |
 
 ## Container identities and bind mounts
 
 `app`, `agent`, `chrome`, and `ca-init` define a non-root account named `user` with `HOME=/home/user`. By default,
 `app`, `agent`, and `chrome` share UID/GID `10001` (`APP_UID`/`APP_GID`), `gateway` and `ca-init` run as UID/GID
-`10003`, and `ingress` runs as `nginx`. Chrome mounts `/workspace` read-only so it can read workspace files created
-by `app` and `agent` without being able to modify them. All services drop capabilities, including the CA initializer.
+`10003`, and `ingress` runs as `nginx`. When `docker-compose.podman-sidecar.yml` is enabled, `podman` runs as UID/GID
+`10002` (`PODMAN_UID`/`PODMAN_GID`) with `APP_GID` as a supplementary group. Chrome mounts `/workspace`
+read-only so it can read workspace files created by `app` and `agent` without being able to modify them. All base
+services drop capabilities, including the CA initializer.
 
 These IDs and paths assume **fresh named volumes**. This configuration does not migrate named volumes created by an
 older version. Back up anything needed and create new volumes before starting it; `docker compose down -v` deletes
@@ -364,9 +470,11 @@ For a host-side test without containers, set `IRON_PROXY_BIN` to the verified v0
 
 - The container runtime must permit the gateway's namespaced `net.ipv4.ip_unprivileged_port_start` sysctl.
 - Iron-proxy is pinned to version `0.61.0` without an image digest; pin digests for `iron-proxy`, Chrome, and other
-  third-party images for a fully reproducible deployment.
-- The app image installs `git`, `ca-certificates`, `ripgrep`, and `fd-find` on a Debian base, so Pi's shell tools
-  work. It does not install a browser: that is the `chrome` service.
+  third-party images (and `quay.io/podman/stable:latest` if using `docker-compose.podman-sidecar.yml`)
+  for a fully reproducible deployment.
+- The app image installs `git`, `ca-certificates`, `ripgrep`, `fd-find`, and `podman-remote` (with `podman` and
+  `docker` symlinks) on a Debian base, so Pi's shell tools work. It does not install a browser: that is the `chrome`
+  service.
 - The app runs with `PI_OFFLINE=1` and `PI_TELEMETRY=0` — no version checks or telemetry.
 - `chrome` is capped at 2 GB of memory, 1 GB of shared memory, and 256 processes. Lower `shm_size` only together
   with `--disable-dev-shm-usage`.

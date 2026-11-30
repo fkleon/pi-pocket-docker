@@ -13,8 +13,13 @@ RUN apt-get update && \
         dnsutils \
         fd-find \
         git \
+        podman-remote \
         ripgrep && \
     ln -s /bin/fdfind /bin/fd && \
+    ln -s /usr/bin/podman-remote /usr/local/bin/podman && \
+    ln -s /usr/bin/podman-remote /usr/local/bin/docker && \
+    mkdir -p /run/podman && \
+    ln -s /run/podman/podman.sock /run/docker.sock && \
     rm -rf /var/lib/apt/lists/*
 
 ADD --checksum=${CHECKSUM} \

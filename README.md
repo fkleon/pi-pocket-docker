@@ -29,6 +29,9 @@ Open <http://localhost:8787> on the Docker host.
 
 To run the optional Pi CLI container with the same sign-ins and workspace, use
 `docker compose --profile agent run --build --rm agent` (or add `-f docker-compose.podman.yml` for Podman).
+To allow `app` and `agent` to run nested containers on **rootful Docker** via an unprivileged Podman sidecar,
+overlay `docker-compose.yml` with `-f docker-compose.podman-sidecar.yml` (do not combine it with
+`docker-compose.podman.yml`; see [docker/README.md](docker/README.md)).
 
 See [docker/README.md](docker/README.md)
 for requirements, network layout, allowlist configuration, persistent volumes, and operations.
