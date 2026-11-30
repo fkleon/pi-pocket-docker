@@ -17,20 +17,6 @@ configs:
     file: ./docker/podman/containers.conf
   podman_storage_conf:
     file: ./docker/podman/storage.conf
-  podman_passwd:
-    content: |
-      root:x:0:0:root:/root:/bin/sh
-      user:x:${APP_UID:-10001}:${APP_GID:-10001}:user:/tmp:/bin/sh
-  podman_group:
-    content: |
-      root:x:0:
-      user:x:${APP_GID:-10001}:
-  podman_subuid:
-    content: |
-      user:100000:65536
-  podman_subgid:
-    content: |
-      user:100000:65536
 
 volumes:
   podman-storage:
@@ -43,30 +29,14 @@ services:
     networks:
       sandbox: {}
 
-  # One-shot: give fresh podman volumes to APP_UID:APP_GID before the sidecar starts.
-  podman-init:
-    image: busybox:stable
-    user: "0:0"
-    network_mode: none
-    read_only: true
-    cap_drop: [ALL]
-    cap_add: [CHOWN]
-    security_opt:
-      - no-new-privileges=true
-    environment:
-      OWNER: ${APP_UID:-10001}:${APP_GID:-10001}
-    command:
-      - sh
-      - -c
-      - mkdir -p /vol/podman-storage/tmp /vol/podman-storage/graph && chown "$$OWNER" /vol/podman-storage /vol/podman-storage/tmp /vol/podman-storage/graph /vol/podman-sock
-    volumes:
-      - podman-storage:/vol/podman-storage
-      - podman-sock:/vol/podman-sock
-    mem_limit: 16m
-    restart: "no"
-
   podman:
-    image: quay.io/podman/stable:latest
+    build:
+      context: ./docker
+      dockerfile: podman-sidecar.Dockerfile
+      args:
+        APP_UID: ${APP_UID:-10001}
+        APP_GID: ${APP_GID:-10001}
+    image: local/pi-pocket-podman-sidecar:latest
     user: "${APP_UID:-10001}:${APP_GID:-10001}"
     read_only: true
     cap_drop: [ALL]
@@ -101,14 +71,6 @@ services:
         target: /etc/containers/containers.conf
       - source: podman_storage_conf
         target: /etc/containers/storage.conf
-      - source: podman_passwd
-        target: /etc/passwd
-      - source: podman_group
-        target: /etc/group
-      - source: podman_subuid
-        target: /etc/subuid
-      - source: podman_subgid
-        target: /etc/subgid
     tmpfs:
       - /tmp:rw,nosuid,size=256m
       - /run/user/${APP_UID:-10001}:rw,nosuid,noexec,size=64m,uid=${APP_UID:-10001},gid=${APP_GID:-10001},mode=0700
@@ -124,8 +86,6 @@ services:
       retries: 12
     depends_on:
       ca-init:
-        condition: service_completed_successfully
-      podman-init:
         condition: service_completed_successfully
       gateway:
         condition: service_healthy
