@@ -48,6 +48,15 @@ transforms:
         - proxy.golang.org
         # Broad allowlist for Go packages hosted on GCS; remove if unused.
         - storage.googleapis.com
+        # External Container registries (opt-in if needed)
+         - registry-1.docker.io
+         - auth.docker.io
+         - production.cloudflare.docker.com
+         - production.cloudfront.docker.com
+        # - ghcr.io
+        # - pkg-containers.githubusercontent.com
+        # - quay.io
+        # - "*.quay.io"
 
   - name: secrets
     config:

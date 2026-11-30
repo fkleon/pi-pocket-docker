@@ -234,6 +234,8 @@ configuration and CA:
 - `docker/iron-proxy.yaml` — Iron-proxy listeners, CA paths, and initial host allowlist.
 - `docker/ca-init.sh` and `docker/ca-init.Dockerfile` — initialize the CA and public trust store at startup.
 - `docker/chrome-entrypoint.sh` — imports the current CA into Chrome's NSS database before launching.
+- `docker-compose.podman-sidecar.yml` and `docker/podman/` — optional rootless Podman sidecar overlay for rootful
+  Docker deployments.
 - A remote extension (`whimsical.ts`) is fetched from GitHub at build time.
 
 ## Run the Pi CLI
@@ -250,6 +252,35 @@ docker compose -f docker-compose.podman.yml --profile agent run --build --rm age
 The container targets `linux/amd64`, is available only on the internal network, and uses the same allowlisted
 gateway for egress. On other host architectures it needs container-runtime emulation. `docker compose up` without the
 `agent` profile does not start it.
+
+## Podman sidecar (running containers from `app` / `agent`)
+
+For rootful Docker deployments, `docker-compose.podman-sidecar.yml` adds a rootless `podman` sidecar service and
+exposes its Unix socket (`/run/podman/podman.sock`, symlinked at `/var/run/docker.sock`) to `app` and `agent`:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.podman-sidecar.yml up -d --build
+```
+
+Both `app` and `agent` include `podman-remote` (with `podman` and `docker` symlinks) and `DOCKER_HOST` /
+`CONTAINER_HOST` pointing at the sidecar socket. Inner containers run on an isolated `sandbox` network (`internal: true`)
+and route outbound pulls/traffic through `gateway:8888`. Uncomment the container registry domains you need in
+`docker/iron-proxy.yaml` before pulling images.
+
+Because nested rootless containers require creating user namespaces and mounting `/proc` and overlayfs, the `podman`
+sidecar itself relaxes `no-new-privileges`, adds `SETUID`/`SETGID` (for `newuidmap`/`newgidmap`), sets
+`apparmor=unconfined` and `systempaths=unconfined`, mounts `/dev/net/tun`, and defaults to `seccomp=unconfined`. To
+keep Docker's default seccomp filter with only the needed userns/mount syscalls allowed, generate
+`docker/podman/seccomp.json` and set `PODMAN_SECCOMP`:
+
+```bash
+./docker/podman/make-seccomp.sh
+echo 'PODMAN_SECCOMP=./docker/podman/seccomp.json' >> .env
+```
+
+The sidecar mounts `./workspace:/workspace` (not `pi-home`, `pi-data`, `pi-pocket-data`, `ca-private`, or
+`proxy-secrets.json`). Any container started through the socket has full access to `/workspace` and the sidecar's
+environment.
 
 ## Data and the workspace
 

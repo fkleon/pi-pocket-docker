@@ -57,6 +57,13 @@ This tool comes with two primary interfaces:
   docker compose run --rm agent
   ```
 
+* To allow `app` and `agent` to run nested containers on rootful Docker via an
+  unprivileged Podman sidecar, add:
+
+  ```sh
+  -f docker-compose.podman-sidecar.yml
+  ```
+
 ## Alternative deployment options
 
 1. **Docker deployment** (using transparent DNS interception):

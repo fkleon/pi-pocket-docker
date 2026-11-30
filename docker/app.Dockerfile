@@ -12,14 +12,13 @@ ARG PI_CHECKSUM=sha256:f2e4e4329603223d03260cdb8bd5033dbdc1f73ba58ab8939db2e5654
 
 RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        ca-certificates \
-        curl \
-        dnsutils \
-        fd-find \
-        git \
-        ripgrep \
-        libatomic1 && \
-    ln -s /bin/fdfind /bin/fd && \
+        ca-certificates curl dnsutils fd-find git ripgrep libatomic1 \
+        podman-remote \
+    && ln -s /bin/fdfind /bin/fd \
+    && ln -s /usr/bin/podman-remote /usr/local/bin/podman \
+    && ln -s /usr/bin/podman-remote /usr/local/bin/docker \
+    && mkdir -p /run/podman \
+    && ln -s /run/podman/podman.sock /run/docker.sock \
     rm -rf /var/lib/apt/lists/*
 
 COPY --from=node /usr/local/bin /usr/local/bin/
