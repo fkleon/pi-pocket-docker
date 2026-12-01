@@ -90,7 +90,7 @@ transforms:
             var: RADIUS_OAUTH_REFRESH_TOKEN # pigr_... token
           token_endpoint: "https://radius.pi.dev/v1/oauth/token"
           scopes: ["gateway", "offline_access"]
-          rules:
+          rules: &radius-rules
             - host: "radius.pi.dev"
               paths: ["/mcp", "/mcp/*"]
               require_tls: true
@@ -150,6 +150,21 @@ transforms:
           rules:
             - host: git.home.leonhardt.co.nz
               require_tls: true
+
+mcp:
+  error:
+    code: -32001
+    message: "blocked by iron-proxy policy"
+  servers:
+    - name: radius
+      rules: *radius-rules
+      tools:
+        - name: "find_operations"
+        - name: "gateway_health_read"
+        - name: "gateway_config_read"
+        - name: "gateway_classify_run"
+        - name: "gateway_image_run"
+        - name: "tools_webSearch_run"
 
 log:
   level: "info"
