@@ -1,12 +1,45 @@
 name: pi-pocket
 
 # Docker stack: uses transparent DNS interception (172.28.0.2:53 -> :80/:443).
+#
+# Optional rootless Podman sidecar for rootful Docker deployments (Docker only;
+# do not combine with `docker-compose.podman.yml`), allowing app and agent to
+# run `podman` / `docker` commands without mounting the host socket. Enable it
+# with the `podman` compose profile:
+#
+#   docker compose --profile podman up -d --build
+#
+# Everything the sidecar needs on other services is always present but inert
+# when the profile is off: the `sandbox` network and the gateway tunnel
+# listener (172.29.0.2:8888) sit on an isolated segment with no clients, and
+# app/agent mount the (empty) `podman-sock` volume with DOCKER_HOST /
+# CONTAINER_HOST set, so nested-container commands simply fail with a missing
+# socket, as they would without the sidecar.
+#
+# Uses the pinned ./docker/podman/seccomp.json profile by default (override
+# with PODMAN_SECCOMP in .env, or refresh via ./docker/podman/make-seccomp.sh).
+
 x-internal: &internal
   depends_on:
     gateway:
       condition: service_healthy
   dns:
     - 172.28.0.2
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+# Clients mount podman-sock with nocopy so app/agent's root-owned /run/podman
+# directory never overwrites the sidecar's 10002:APP_GID 2770 volume init.
+x-podman-sock-client: &podman-sock-client
+  type: volume
+  source: podman-sock
+  target: /run/podman
+  volume:
+    nocopy: true
 
 secrets:
   iron-proxy:
@@ -32,6 +65,19 @@ networks:
     ipam:
       config:
         - subnet: 172.28.0.0/24
+  # Isolates inner containers from app, chrome, and ingress; only gateway and
+  # podman join. macvlan without `parent` (matching `internal`) creates an
+  # isolated dummy link with no host IP on the segment, so pasta-backed inner
+  # containers cannot reach host 0.0.0.0 services. The gateway is always
+  # attached (tunnel listener); with the `podman` profile off there are simply
+  # no clients on the segment.
+  sandbox:
+    driver: macvlan
+    internal: true
+    enable_ipv6: false
+    ipam:
+      config:
+        - subnet: 172.29.0.0/24
   edge:
     enable_ipv6: false
   frontend:
@@ -42,6 +88,10 @@ configs:
     file: ./docker/iron-proxy.yaml
   ingress_conf:
     file: ./docker/nginx.conf
+  podman_containers_conf:
+    file: ./docker/podman/containers.conf
+  podman_storage_conf:
+    file: ./docker/podman/storage.conf
 
 services:
   ca-init:
@@ -56,11 +106,22 @@ services:
     depends_on:
       ca-init:
         condition: service_completed_successfully
+    environment:
+      # HTTP/HTTPS tunnel the podman sidecar pulls its images through. Always
+      # enabled; unreachable from the host or the other sandbox when the
+      # `podman` profile is off, so it is inert.
+      IRON_PROXY_TUNNEL_LISTEN: "172.29.0.2:8888"
     healthcheck:
       test: ["CMD-SHELL", "nslookup -type=A healthcheck.invalid 172.28.0.2 | awk '/^Name:/{seen=1;next} seen && /^Address:[[:space:]]*172[.]28[.]0[.]2$/{ok=1} END{exit !ok}' && wget -q -O /dev/null http://127.0.0.1:9090/healthz"]
       interval: 10s
       timeout: 3s
       retries: 10
+    networks:
+      internal:
+        ipv4_address: 172.28.0.2
+      edge:
+      sandbox:
+        ipv4_address: 172.29.0.2
 
   chrome:
     extends:
@@ -86,6 +147,22 @@ services:
     # No dependency on chrome: chrome shares this service's network namespace,
     # so it depends on app, and app depends on chrome would be a cycle. Pi
     # Pocket connects to the browser when it needs it, not at startup.
+    #
+    # Nested containers: with the `podman` profile enabled, the sidecar
+    # publishes its socket into the podman-sock volume. There is deliberately
+    # no depends_on on `podman` - it is profile-gated, and a dependency from
+    # an always-on service would force the sidecar to start (or error on
+    # older Compose) whenever app starts. The socket appears a few seconds
+    # after boot; the sidecar's healthcheck reports readiness.
+    environment:
+      DOCKER_CONFIG: /.docker
+      CONTAINER_HOST: unix:///run/podman/podman.sock
+      DOCKER_HOST: unix:///run/podman/podman.sock
+    configs:
+      - source: docker_conf
+        target: /.docker/config.json
+    volumes:
+      - *podman-sock-client
 
   agent:
     <<: *internal
@@ -99,6 +176,93 @@ services:
         condition: service_completed_successfully
       gateway:
         condition: service_healthy
+    # Nested-container wiring, same as app: inert unless the `podman` profile
+    # is enabled. See the comment on app.
+    environment:
+      DOCKER_CONFIG: /.docker
+      CONTAINER_HOST: unix:///run/podman/podman.sock
+      DOCKER_HOST: unix:///run/podman/podman.sock
+    configs:
+      - source: docker_conf
+        target: /.docker/config.json
+    volumes:
+      - *podman-sock-client
+
+  podman:
+    profiles:
+      - podman
+    build:
+      context: ./docker
+      dockerfile: podman-sidecar.Dockerfile
+      args:
+        PODMAN_UID: ${PODMAN_UID:-10002}
+        PODMAN_GID: ${PODMAN_GID:-10002}
+        APP_GID: ${APP_GID?}
+    image: local/pi-pocket-podman-sidecar:latest
+    user: "${PODMAN_UID:-10002}:${PODMAN_GID:-10002}"
+    # Supplementary group only, so the sidecar can read the workspace that
+    # app/agent own. It does not make app/agent able to write the graphroot.
+    group_add:
+      - "${APP_GID?}"
+    read_only: true
+    cap_drop: [ALL]
+    cap_add:
+      - SETUID # newuidmap/newgidmap for multi-uid image layers
+      - SETGID
+    # no-new-privileges is intentionally omitted so setuid/file-cap newuidmap/newgidmap work.
+    security_opt:
+      - seccomp=${PODMAN_SECCOMP:-./docker/podman/seccomp.json}
+      - apparmor=unconfined
+      - systempaths=unconfined
+      - label=disable
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      HOME: /tmp
+      XDG_RUNTIME_DIR: /run/user/${PODMAN_UID:-10002}
+      CONTAINERS_CONF: /etc/containers/containers.conf
+      CONTAINERS_STORAGE_CONF: /etc/containers/storage.conf
+      SSL_CERT_FILE: /etc/iron-proxy-certs/ca-certificates.crt
+      SSL_CERT_DIR: /etc/iron-proxy-certs
+      HTTP_PROXY: http://172.29.0.2:8888
+      HTTPS_PROXY: http://172.29.0.2:8888
+      NO_PROXY: "localhost,127.0.0.1,gateway,172.29.0.2"
+      SOCKET_GROUP: ${APP_GID?}
+    configs:
+      - source: podman_containers_conf
+        target: /etc/containers/containers.conf
+      - source: podman_storage_conf
+        target: /etc/containers/storage.conf
+    tmpfs:
+      - /tmp:rw,nosuid,size=256m
+      - /run/user/${PODMAN_UID:-10002}:rw,nosuid,noexec,size=64m,uid=${PODMAN_UID:-10002},gid=${PODMAN_GID:-10002},mode=0700
+    volumes:
+      - ca-public:/etc/iron-proxy-certs:ro
+      - podman-storage:/storage
+      - podman-sock:/run/podman
+      - pi-workspace:/workspace
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'test -S /run/podman/podman.sock && test -n "$(find /run/podman/podman.sock -group ${APP_GID?} -perm -0060)"',
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    depends_on:
+      ca-init:
+        condition: service_completed_successfully
+      gateway:
+        condition: service_healthy
+    mem_limit: 2g
+    cpus: 2.0
+    pids_limit: 2048
+    restart: unless-stopped
+    logging: *default-logging
+    networks:
+      sandbox:
+        ipv4_address: 172.29.0.10
 
   ingress:
     extends:
@@ -120,3 +284,5 @@ volumes:
       type: none
       device: ${PI_WORKSPACE_DIR:-./workspace}
       o: bind
+  podman-storage:
+  podman-sock:

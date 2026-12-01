@@ -123,8 +123,8 @@ through the gateway. Not the host, not the LAN, not the internet.
   so cannot open a raw socket; a runtime that grants `CAP_NET_RAW` would change that.
 - **"Unreachable" here means "no address on the segment"**, not "the host drops packets". A host firewall was not
   involved and was not tested.
-- **The development sandbox's runtime sidecar and the optional `docker-compose.podman-sidecar.yml` overlay are out
-  of scope.** `tests/host-isolation.sh` only sweeps `internal` (`172.28.0.0/24`) from `app`, not `sandbox`
+- **The development sandbox's runtime sidecar and the optional `podman` profile of `docker-compose.yml` are out of
+  scope.** `tests/host-isolation.sh` only sweeps `internal` (`172.28.0.0/24`) from `app`, not `sandbox`
   (`172.29.0.0/24`) from `podman` or inner containers; [`SIDECAR.md`](SIDECAR.md) covers the external development
   sidecar.
 

@@ -58,10 +58,10 @@ This tool comes with two primary interfaces:
   ```
 
 * To allow `app` and `agent` to run nested containers on rootful Docker via an
-  unprivileged Podman sidecar, add:
+  unprivileged Podman sidecar, start the stack with the `podman` profile:
 
   ```sh
-  -f docker-compose.podman-sidecar.yml
+  docker compose --profile podman up -d --build
   ```
 
 ## Alternative deployment options

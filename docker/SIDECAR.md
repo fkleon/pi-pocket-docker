@@ -1,9 +1,9 @@
 # The runtime sidecar
 
 This file documents the **development sandbox** sidecar, not the default Compose stack. Nothing in
-`docker-compose.yml`, `docker-compose.podman.yml`, or `docker-compose.base.yml` mounts a container
-runtime socket. (For the optional Compose sidecar overlay on rootful Docker that applies the
-`macvlan` + separate-UID pattern below, see [`docker-compose.podman-sidecar.yml`](../docker-compose.podman-sidecar.yml)
+`docker-compose.yml`, `docker-compose.podman.yml`, or `docker-compose.base.yml` exposes a running container
+runtime socket by default. (For the optional Compose sidecar on rootful Docker that applies the
+`macvlan` + separate-UID pattern below, see the `podman` profile of [`docker-compose.yml`](../docker-compose.yml)
 and [the Podman sidecar section of the README](README.md#podman-sidecar-running-containers-from-app--agent).)
 The development sandbox sidecar exists so Pi can build and test the stack while it works on it.
 
