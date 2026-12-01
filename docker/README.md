@@ -105,7 +105,7 @@ With the `podman` profile, the sidecar runs on its own isolated segment:
                                   ▼
      ┌───────────────────────┐  CDP:9222 ┌───────────────────────┐
      │ app 172.28.0.10       │           │ chrome                │
-     │ agent 172.28.0.30     │           │ (shares app's netns)  │
+     │ agent 172.28.0.X      │           │ (shares app's netns)  │
      └───────────┬───────────┘           └───────────┬───────────┘
                  │ DNS :53, HTTP(S) :80/:443         │
                  └────────────────┬──────────────────┘

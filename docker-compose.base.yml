@@ -33,7 +33,6 @@ x-internal-hosts: &internal-hosts
   - "app:172.28.0.10"
   - "chrome:172.28.0.10"
   - "ingress:172.28.0.20"
-  - "agent:172.28.0.30"
 
 x-hardened: &hardened
   read_only: true
@@ -223,7 +222,6 @@ services:
     extra_hosts: *internal-hosts
     networks:
       internal:
-        ipv4_address: 172.28.0.30
 
   ingress:
     <<: *hardened

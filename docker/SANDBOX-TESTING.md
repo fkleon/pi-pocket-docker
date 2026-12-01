@@ -14,8 +14,7 @@ Nothing on the host was changed. No credential was used, and no third-party host
 reachability checks against the stack's own addresses and HTTP requests to the stack's own gateway.
 
 Addresses in that deployment: `app` `172.28.0.10` (Chrome shares its namespace), `gateway` `172.28.0.2`,
-`ingress` `172.28.0.20` (plus `agent` `172.28.0.30`). Both the manual probes and the regression test use these
-static addresses from `docker-compose.base.yml`.
+`ingress` `172.28.0.20`. Both the manual probes and the regression test use these static addresses from `docker-compose.base.yml`.
 
 ## Method
 

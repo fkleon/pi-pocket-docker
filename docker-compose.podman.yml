@@ -7,7 +7,7 @@ name: pi-pocket
 x-proxy-environment: &proxy-environment
   HTTP_PROXY: http://gateway:8888
   HTTPS_PROXY: http://gateway:8888
-  NO_PROXY: "localhost,127.0.0.1,172.28.0.2,172.28.0.10,172.28.0.20,172.28.0.30,app,gateway,chrome,ingress,agent"
+  NO_PROXY: "localhost,127.0.0.1,172.28.0.2,172.28.0.10,172.28.0.20,app,gateway,chrome,ingress"
 
 x-internal: &internal
   depends_on:
