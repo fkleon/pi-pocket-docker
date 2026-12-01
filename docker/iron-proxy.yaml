@@ -35,27 +35,38 @@ transforms:
         - api.individual.githubcopilot.com
         - api.githubcopilot.com
         - api.typesafe.ai
+
         # Source code
         - github.com
         - github.githubassets.com
         - raw.githubusercontent.com
         - api.github.com
         - git.home.leonhardt.co.nz
-        # Package registries
+
+        # Package registries (opt-in if needed)
+        # NPM
         - registry.npmjs.org
-        - "*.pypi.org"
-        - files.pythonhosted.org
-        - proxy.golang.org
-        # Broad allowlist for Go packages hosted on GCS; remove if unused.
-        - storage.googleapis.com
+
+        # PyPi
+        # - "*.pypi.org"
+        # - files.pythonhosted.org
+
+        # Golang
+        # - proxy.golang.org
+        # - storage.googleapis.com
+
         # External Container registries (opt-in if needed)
-         - registry-1.docker.io
-         - auth.docker.io
-         - production.cloudflare.docker.com
-         - production.cloudfront.docker.com
-         - index.docker.io
+        - index.docker.io # search
+        # - auth.docker.io # login
+        - registry-1.docker.io
+        - production.cloudflare.docker.com
+        - production.cloudfront.docker.com
+
+        # GitHub
         # - ghcr.io
         # - pkg-containers.githubusercontent.com
+
+        # Quay.io
         # - quay.io
         # - "*.quay.io"
 
