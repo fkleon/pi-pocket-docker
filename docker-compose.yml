@@ -23,25 +23,41 @@ name: pi-pocket
 
 x-internal: &internal
   depends_on:
+    ca-init:
+      condition: service_completed_successfully
     gateway:
       condition: service_healthy
   dns:
     - 172.28.0.2
+
+x-podman: &podman
+  # Nested containers: with the `podman` profile enabled, the sidecar
+  # publishes its socket into the podman-sock volume. There is deliberately
+  # no depends_on on `podman` - it is profile-gated, and a dependency from
+  # an always-on service would force the sidecar to start (or error on
+  # older Compose) whenever app starts. The socket appears a few seconds
+  # after boot; the sidecar's healthcheck reports readiness.
+  environment:
+    DOCKER_CONFIG: /.docker
+    CONTAINER_HOST: unix:///run/podman/podman.sock
+    DOCKER_HOST: unix:///run/podman/podman.sock
+  configs:
+    - source: docker_conf
+      target: /.docker/config.json
+  volumes:
+    # Clients mount podman-sock with nocopy so app/agent's root-owned /run/podman
+    # directory never overwrites the sidecar's 10002:APP_GID 2770 volume init.
+    - type: volume
+      source: podman-sock
+      target: /run/podman
+      volume:
+        nocopy: true
 
 x-logging: &default-logging
   driver: json-file
   options:
     max-size: "10m"
     max-file: "3"
-
-# Clients mount podman-sock with nocopy so app/agent's root-owned /run/podman
-# directory never overwrites the sidecar's 10002:APP_GID 2770 volume init.
-x-podman-sock-client: &podman-sock-client
-  type: volume
-  source: podman-sock
-  target: /run/podman
-  volume:
-    nocopy: true
 
 secrets:
   iron-proxy:
@@ -137,58 +153,21 @@ services:
     network_mode: "service:app"
 
   app:
-    <<: *internal
+    <<: [*internal, *podman]
     extends:
       file: docker-compose.base.yml
       service: app
-    depends_on:
-      ca-init:
-        condition: service_completed_successfully
-      gateway:
-        condition: service_healthy
     # No dependency on chrome: chrome shares this service's network namespace,
     # so it depends on app, and app depends on chrome would be a cycle. Pi
     # Pocket connects to the browser when it needs it, not at startup.
-    #
-    # Nested containers: with the `podman` profile enabled, the sidecar
-    # publishes its socket into the podman-sock volume. There is deliberately
-    # no depends_on on `podman` - it is profile-gated, and a dependency from
-    # an always-on service would force the sidecar to start (or error on
-    # older Compose) whenever app starts. The socket appears a few seconds
-    # after boot; the sidecar's healthcheck reports readiness.
-    environment:
-      DOCKER_CONFIG: /.docker
-      CONTAINER_HOST: unix:///run/podman/podman.sock
-      DOCKER_HOST: unix:///run/podman/podman.sock
-    configs:
-      - source: docker_conf
-        target: /.docker/config.json
-    volumes:
-      - *podman-sock-client
 
   agent:
-    <<: *internal
+    <<: [*internal, *podman]
     extends:
       file: docker-compose.base.yml
       service: agent
     profiles:
       - agent
-    depends_on:
-      ca-init:
-        condition: service_completed_successfully
-      gateway:
-        condition: service_healthy
-    # Nested-container wiring, same as app: inert unless the `podman` profile
-    # is enabled. See the comment on app.
-    environment:
-      DOCKER_CONFIG: /.docker
-      CONTAINER_HOST: unix:///run/podman/podman.sock
-      DOCKER_HOST: unix:///run/podman/podman.sock
-    configs:
-      - source: docker_conf
-        target: /.docker/config.json
-    volumes:
-      - *podman-sock-client
 
   podman:
     profiles:
