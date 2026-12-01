@@ -9,21 +9,19 @@ clients of a podman sidecar — most things "don't work" by design, not by bug.
 - **All outbound traffic goes through the egress proxy.** `HTTP_PROXY` /
   `HTTPS_PROXY` / `NO_PROXY` are preconfigured; most tools work as-is for
   allowlisted hosts. A failure to reach a host usually means it is not on the
-  allowlist, not a DNS or firewall problem. The allowlist lives in
-  `docker/iron-proxy.yaml` in the host repository (not visible from the
-  sandbox) — assume an allowlist miss and check with the operator if a host
-  must be added.
-- **Secrets are injected at the proxy.** The proxy adds authentication
-  headers for certain hosts (registry tokens, GitLab credentials) using
-  host-side secrets. Requests therefore *appear unauthenticated from here but
-  arrive authenticated downstream*: don't add your own auth headers for
-  covered hosts, and don't be surprised when an endpoint that 401s outside
-  this sandbox works in here. Host secrets (e.g. `proxy-secrets.json`) are not
-  visible from the sandbox.
+  allowlist, not a DNS or firewall problem. The allowlist is maintained by the
+  operator outside the sandbox: assume an allowlist miss and ask for a host to
+  be added rather than working around it.
+- **Secrets are injected at the proxy.** The proxy adds authentication headers
+  for certain hosts (registry tokens, GitLab credentials) using host-side
+  secrets that are not visible from here. Requests therefore *appear
+  unauthenticated from here but arrive authenticated downstream*: don't add
+  your own auth headers for covered hosts, and don't be surprised when an
+  endpoint that 401s outside this sandbox works in here.
 - **HTTPS is intercepted by the proxy.** The proxy CA is in the trust store
-  here as `iron-proxy.pem` (`/etc/ssl/certs/iron-proxy.pem`; on the sidecar:
-  `/etc/iron-proxy-certs/iron-proxy.pem`, via `SSL_CERT_FILE`/`SSL_CERT_DIR`).
-  Anything that ignores the standard store needs it explicitly (next section).
+  here as `iron-proxy.pem` (`/etc/ssl/certs/iron-proxy.pem`), which
+  `SSL_CERT_FILE` / `SSL_CERT_DIR` already point at. Anything that ignores the
+  standard store needs it explicitly (next section).
 
 ## Running dev tools
 
@@ -47,9 +45,13 @@ clients of a podman sidecar — most things "don't work" by design, not by bug.
     -v cabundle.pem:/etc/ssl/certs/ca-certificates.crt:ro \
     golang:1.27.3 go test ./...
   ```
-- **Only the workspace is shared.** Inner containers see `/workspace` (plus
-  the sidecar's `/storage` and socket), not `pi-home`, `pi-data`, or other
-  host volumes — pass what a workload needs through the workspace.
+- **Only the workspace is shared.** Inner containers see `/workspace` and
+  nothing else from this environment — not your home directory, Pi's data, or
+  host secrets — so pass what a workload needs through the workspace. Mount
+  sources resolve on the sidecar, which shares that same `/workspace` (plus
+  its own storage and socket), not your filesystem: `-v "$PWD":/src` works
+  only because both sides see the workspace at the same path, and a `-v`
+  source anywhere else refers to the sidecar, not to a file here.
 - **Inner `root` is not your uid.** Files a container writes to the workspace
   are owned by the sidecar's uid (or a subordinate uid), so keep shared paths
   group-writable (`0775`/`0664`) if you need to write them back.
