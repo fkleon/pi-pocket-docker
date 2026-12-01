@@ -162,6 +162,7 @@ services:
     build:
       context: ./
       dockerfile: docker/app.Dockerfile
+      target: pi-pocket
       args:
         NODE_VERSION: 26
         APP_UID: ${APP_UID:-10001}
@@ -195,11 +196,12 @@ services:
     <<: *hardened
     image: local/pi-agent:${PI_AGENT_VERSION:-latest}
     build:
-      context: ./docker
-      dockerfile: agent.Dockerfile
+      context: ./
+      dockerfile: docker/app.Dockerfile
+      target: pi-agent
       args:
-        VERSION: ${PI_AGENT_VERSION}
-        CHECKSUM: ${PI_AGENT_CHECKSUM}
+        PI_VERSION: ${PI_AGENT_VERSION}
+        PI_CHECKSUM: ${PI_AGENT_CHECKSUM}
         APP_UID: ${APP_UID:-10001}
         APP_GID: ${APP_GID:-10001}
     restart: "no"
