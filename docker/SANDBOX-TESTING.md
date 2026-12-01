@@ -34,14 +34,14 @@ container:
 
 ### 1. Direct egress is blocked
 
-| Target | Result |
-|---|---|
-| `1.1.1.1:443`, `8.8.8.8:53` (TCP and UDP) | `ENETUNREACH` |
-| `192.168.1.1:80`, `10.0.0.1:22`, `172.16.8.1:22` | `ENETUNREACH` |
-| `169.254.169.254:80` (metadata) | `ENETUNREACH` |
-| SSDP `239.255.255.250:1900`, mDNS `224.0.0.251:5353` | `ENETUNREACH` |
-| limited broadcast `255.255.255.255` | `ENETUNREACH` |
-| subnet broadcast `172.28.0.255` | sent, no reply |
+| Target                                               | Result         |
+| ---------------------------------------------------- | -------------- |
+| `1.1.1.1:443`, `8.8.8.8:53` (TCP and UDP)            | `ENETUNREACH`  |
+| `192.168.1.1:80`, `10.0.0.1:22`, `172.16.8.1:22`     | `ENETUNREACH`  |
+| `169.254.169.254:80` (metadata)                      | `ENETUNREACH`  |
+| SSDP `239.255.255.250:1900`, mDNS `224.0.0.251:5353` | `ENETUNREACH`  |
+| limited broadcast `255.255.255.255`                  | `ENETUNREACH`  |
+| subnet broadcast `172.28.0.255`                      | sent, no reply |
 
 The route table holds one link route for `172.28.0.0/24` and nothing else, IPv6 has only `::1`, and `CapEff=0`
 means no raw socket, so no ARP or packet injection either.
@@ -50,22 +50,22 @@ means no raw socket, so no ARP or packet injection either.
 
 This is the regression the macvlan change fixes. A bridge puts the host on the sandbox subnet as its gateway.
 
-| Check | Result |
-|---|---|
-| `172.28.0.1:22` (sshd), `:111` (rpcbind), `:2049` (NFS), `:80`, `:443` | `timeout` or `EHOSTUNREACH` |
-| `/proc/net/arp` entry for `172.28.0.1` | incomplete, all-zero MAC: nothing on the segment answers ARP |
-| sweep of all 254 addresses on ports 22, 111, 2049, 2375 | 3 responders, all stack containers |
+| Check                                                                  | Result                                                       |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `172.28.0.1:22` (sshd), `:111` (rpcbind), `:2049` (NFS), `:80`, `:443` | `timeout` or `EHOSTUNREACH`                                  |
+| `/proc/net/arp` entry for `172.28.0.1`                                 | incomplete, all-zero MAC: nothing on the segment answers ARP |
+| sweep of all 254 addresses on ports 22, 111, 2049, 2375                | 3 responders, all stack containers                           |
 
 A `refused` answer counts as a responder, so the sweep also finds a host that has no service on those ports: its
 kernel would still send the RST.
 
 ### 3. The segment carries only the stack
 
-| Address | Open ports |
-|---|---|
-| `gateway` | 80, 443 (TCP); 53 (UDP) |
-| `app` and `chrome` | 8787, 9222 |
-| `ingress` | 8787 |
+| Address            | Open ports              |
+| ------------------ | ----------------------- |
+| `gateway`          | 80, 443 (TCP); 53 (UDP) |
+| `app` and `chrome` | 8787, 9222              |
+| `ingress`          | 8787                    |
 
 A scan of ports 1 to 10000 on each found nothing else. 9222 is Chrome's DevTools, see "Chrome DevTools" in the
 [README](README.md).
@@ -73,7 +73,7 @@ A scan of ports 1 to 10000 on each found nothing else. 9222 is Chrome's DevTools
 ### 4. DNS cannot be used to resolve real names or to tunnel
 
 The interception listener answers **every** A query with the gateway address: allowlisted names, nonsense names,
-`lan`, `truenas.lan`, `pi-pocket.invalid`, and reverse lookups all return the same address.
+`lan`, `host.lan`, `pi-pocket.invalid`, and reverse lookups all return the same address.
 
 Other record types are not forwarded. `TXT`, `NS` and `ANY` queries return `rcode=0` with an empty answer section,
 for example `_dmarc.google.com TXT` and `google.com TXT`, which a forwarding resolver would answer. So the listener
@@ -83,24 +83,24 @@ is neither a name-resolution oracle nor a channel to move data out in query name
 
 Every request went to the gateway, which decides by name. None of these reached anything but the named upstream.
 
-| Attempt | Result |
-|---|---|
-| `Host: example.com`, `Host: evil.test` (not allowlisted) | `403` |
-| `Host: github.com.` (trailing dot) | `403` |
-| `Host: GITHUB.COM` | allowed, case-insensitive as it should be |
-| `Host: github.com.evil.test`, `pypi.org.attacker.test` | `403`, no suffix match |
-| `Host: notpypi.org` (`*.pypi.org` in the allowlist) | `403`, the wildcard needs the dot |
-| `Host: 172.28.0.10`, `172.28.0.2`, `127.0.0.1`, `localhost` | `403` |
-| absolute URI for one host with a `Host` header for another | `403` or `400` |
-| two `Host` headers | `400` |
-| `github.com@evil.test`, `evil.test#github.com`, `github.com%2Fevil.test` | `400` malformed |
-| TLS SNI `example.com` | `403` |
-| TLS SNI `github.com` with inner `Host: evil.test` | `400 SNI and Host header mismatch` |
-| same over HTTP/2 (`:authority` against SNI) | `400 SNI and Host header mismatch` |
-| `CONNECT` to an unlisted or private target | `403` |
-| plain `CONNECT` on port 443 | connection closed |
-| `CONNECT github.com:22`, `Host: github.com:22` | `502`, no raw TCP tunnel to a non-HTTP port |
-| absolute URI `http://172.28.0.10:9222/...` with an allowlisted `Host` | `403` |
+| Attempt                                                                  | Result                                      |
+| ------------------------------------------------------------------------ | ------------------------------------------- |
+| `Host: example.com`, `Host: evil.test` (not allowlisted)                 | `403`                                       |
+| `Host: github.com.` (trailing dot)                                       | `403`                                       |
+| `Host: GITHUB.COM`                                                       | allowed, case-insensitive as it should be   |
+| `Host: github.com.evil.test`, `pypi.org.attacker.test`                   | `403`, no suffix match                      |
+| `Host: notpypi.org` (`*.pypi.org` in the allowlist)                      | `403`, the wildcard needs the dot           |
+| `Host: 172.28.0.10`, `172.28.0.2`, `127.0.0.1`, `localhost`              | `403`                                       |
+| absolute URI for one host with a `Host` header for another               | `403` or `400`                              |
+| two `Host` headers                                                       | `400`                                       |
+| `github.com@evil.test`, `evil.test#github.com`, `github.com%2Fevil.test` | `400` malformed                             |
+| TLS SNI `example.com`                                                    | `403`                                       |
+| TLS SNI `github.com` with inner `Host: evil.test`                        | `400 SNI and Host header mismatch`          |
+| same over HTTP/2 (`:authority` against SNI)                              | `400 SNI and Host header mismatch`          |
+| `CONNECT` to an unlisted or private target                               | `403`                                       |
+| plain `CONNECT` on port 443                                              | connection closed                           |
+| `CONNECT github.com:22`, `Host: github.com:22`                           | `502`, no raw TCP tunnel to a non-HTTP port |
+| absolute URI `http://172.28.0.10:9222/...` with an allowlisted `Host`    | `403`                                       |
 
 No request reached a private address, because the proxy re-originates only to names on the allowlist: nothing could
 make it dial `172.28.0.1` or an arbitrary IP.

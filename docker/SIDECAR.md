@@ -13,7 +13,7 @@ A separate container running rootless Podman 6.2.1. It publishes a socket that i
 the app container:
 
 ```
-apps/ix-apps/docker  /run/podman  zfs rw
+apps/docker             /run/podman  zfs rw
 srw------- 1 user user  /run/podman/podman.sock
 ```
 
@@ -35,7 +35,7 @@ gateway, `172.16.8.1`, is the host itself. Host services bound to `0.0.0.0` answ
 
 ```
 172.16.8.1:22 OPEN    172.16.8.1:111 OPEN    172.16.8.1:2049 OPEN
-banner: SSH-2.0-OpenSSH_9.2p1 Debian-2+deb12u5   (same as the NAS)
+banner: SSH-2.0-OpenSSH_9.2p1 Debian-2+deb12u5   (same as the host)
 ```
 
 This is the **same defect as the `172.28.0.1` finding**, on a second bridge. It is not a route to
@@ -44,12 +44,12 @@ the host.
 
 ## Why the obvious fixes do not work
 
-| Attempt | Why it fails |
-| --- | --- |
-| `--network=none` per container | Works, but the agent owns the socket and picks the flags. Nothing forces it. |
-| `internal: true` on the sidecar's network | Keeps the host address. That is the bug. |
-| `DOCKER-USER` firewall rules | Only see forwarded traffic. Packets to the host traverse `INPUT`. |
-| `network_mode: none` on the sidecar | Correct, but the sidecar could no longer pull images. |
+| Attempt                                   | Why it fails                                                                 |
+| ----------------------------------------- | ---------------------------------------------------------------------------- |
+| `--network=none` per container            | Works, but the agent owns the socket and picks the flags. Nothing forces it. |
+| `internal: true` on the sidecar's network | Keeps the host address. That is the bug.                                     |
+| `DOCKER-USER` firewall rules              | Only see forwarded traffic. Packets to the host traverse `INPUT`.            |
+| `network_mode: none` on the sidecar       | Correct, but the sidecar could no longer pull images.                        |
 
 ## The fix
 
@@ -133,5 +133,5 @@ tested here, because sweeping it would mean scanning the owner's LAN.
 - The socket lets the agent run arbitrary compute and read the sidecar's root read-only, even with
   no network. A filtering socket proxy (allow `create`/`start`, deny `network`/`mount`) is the next
   step.
-- The host key of `172.16.8.1` was not compared with the NAS's, because no SSH client exists on that
+- The host key of `172.16.8.1` was not compared with the host's, because no SSH client exists on that
   segment. Same banner and same three open ports is strong evidence, not proof.
