@@ -19,6 +19,12 @@ See [docker/README.md](docker/README.md) for network layout, allowlist configura
    cd pi-pocket-docker
    ```
 
+2. **Set your UID and GID in `.env`**:
+
+   ```sh
+   vim .env
+   ```
+
 2. **Create the `proxy-secrets.json` file**:
 
    ```sh

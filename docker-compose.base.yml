@@ -137,8 +137,8 @@ services:
       context: ./docker
       dockerfile: chrome.Dockerfile
       args:
-        APP_UID: ${APP_UID:-10001}
-        APP_GID: ${APP_GID:-10001}
+        APP_UID: ${APP_UID?}
+        APP_GID: ${APP_GID?}
     image: local/pi-pocket-chrome:latest
     init: true
     environment: *ca-environment
@@ -165,8 +165,8 @@ services:
       target: pi-pocket
       args:
         NODE_VERSION: 26
-        APP_UID: ${APP_UID:-10001}
-        APP_GID: ${APP_GID:-10001}
+        APP_UID: ${APP_UID?}
+        APP_GID: ${APP_GID?}
     image: local/pi-pocket:${PI_POCKET_VERSION:-latest}
     environment:
       <<: [*ca-environment, *secrets-environment]
@@ -202,8 +202,8 @@ services:
       args:
         PI_VERSION: ${PI_AGENT_VERSION}
         PI_CHECKSUM: ${PI_AGENT_CHECKSUM}
-        APP_UID: ${APP_UID:-10001}
-        APP_GID: ${APP_GID:-10001}
+        APP_UID: ${APP_UID?}
+        APP_GID: ${APP_GID?}
     restart: "no"
     stdin_open: true
     tty: true
