@@ -118,6 +118,8 @@ services:
     # is never mounted, so host ownership/mode only matter to the compose user.
     env_file:
       - ./secrets.env
+    environment:
+      RADIUS_OAUTH_CLIENT_ID: pi-gateway
     volumes:
       - ca-private:/run/iron-proxy:ro
     sysctls:

@@ -77,6 +77,24 @@ transforms:
         # - quay.io
         # - "*.quay.io"
 
+  # Radius MCP
+  - name: oauth_token
+    config:
+      tokens:
+        - grant: refresh_token
+          client_id:
+            type: env
+            var: RADIUS_OAUTH_CLIENT_ID # "pi-gateway"
+          refresh_token:
+            type: env
+            var: RADIUS_OAUTH_REFRESH_TOKEN # pigr_... token
+          token_endpoint: "https://radius.pi.dev/v1/oauth/token"
+          scopes: ["gateway", "offline_access"]
+          rules:
+            - host: "radius.pi.dev"
+              paths: ["/mcp", "/mcp/*"]
+              require_tls: true
+
   - name: secrets
     config:
       secrets:
