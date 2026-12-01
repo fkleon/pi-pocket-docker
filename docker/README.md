@@ -85,6 +85,53 @@ gateway; it is not started by the default `docker compose up`. A separate `sandb
 the gateway's tunnel listener always exist in `docker-compose.yml`; with the `podman` profile off there are simply
 no clients on the segment. The profile is enabled by default through `COMPOSE_PROFILES=podman` in `.env`.
 
+With the `podman` profile, the sidecar runs on its own isolated segment:
+
+```
+                              host / LAN
+                                  │
+                            published :8787
+                                  │
+                                  ▼
+                    ┌───────────────────────────┐
+                    │ ingress                   │
+                    │ nginx-unprivileged        │
+                    │ frontend + internal       │
+                    └─────────────┬─────────────┘
+                                  │ http://app:8787
+  ────────────────────────────────┼────────────────────────────────────────────────────
+  internal · 172.28.0.0/24 · macvlan on a host dummy link — no host address, no route out
+  ────────────────────────────────┼────────────────────────────────────────────────────
+                                  ▼
+     ┌───────────────────────┐  CDP:9222 ┌───────────────────────┐
+     │ app 172.28.0.10       │           │ chrome                │
+     │ agent 172.28.0.30     │           │ (shares app's netns)  │
+     └───────────┬───────────┘           └───────────┬───────────┘
+                 │ DNS :53, HTTP(S) :80/:443         │
+                 └────────────────┬──────────────────┘
+                                  ▼
+                         image pulls via tunnel :8888
+                      ┌─────────────────────────────┐      ┌───────────────────────┐
+                      │ gateway (iron-proxy)        │      │ podman sidecar        │
+                      │ internal  172.28.0.2        │◀─────│ 172.29.0.10           │
+                      │ sandbox   172.29.0.2:8888   │      │ rootless, own uid     │
+                      └───────────┬─────────────────┘      └───────────────────────┘
+                                  │
+  ────────────────────────────────┼────────────────────────────────────────────────────
+  sandbox · 172.29.0.0/24 · macvlan on a host dummy link — gateway + podman only, no host address
+  ────────────────────────────────┼────────────────────────────────────────────────────
+                                  │
+  ────────────────────────────────┼────────────────────────────────────────────────────
+  edge · the only network with a route to the internet
+  ────────────────────────────────┼────────────────────────────────────────────────────
+                                  ▼
+                               the internet
+```
+
+`app` and `agent` additionally reach the sidecar through a Unix socket in the `podman-sock` volume
+(`/run/podman/podman.sock`) — a shared volume, not a network path, so it is not drawn. Only `gateway` and
+`podman` attach to `sandbox`, the host has no address on it, and it has no route out.
+
 What can talk to what:
 
 | From                     | To          | Port   | What                                            |
@@ -308,6 +355,52 @@ Because nested rootless containers require creating user namespaces and mounting
 sidecar relaxes `no-new-privileges`, adds `SETUID`/`SETGID` (for `newuidmap`/`newgidmap`), sets `apparmor=unconfined`
 and `systempaths=unconfined`, mounts `/dev/net/tun`, and disables kernel keyrings (`keyring = false` in
 `docker/podman/containers.conf` so `crun` does not call `keyctl`).
+
+### Running OCI containers from `app` / `agent`
+
+Inside `app` or `agent`, the `docker` and `podman` commands are `podman-remote` clients pointing at the
+sidecar socket (see the top of this chapter), so this is all it takes to run a public image:
+
+```sh
+docker run --rm -v "$PWD":/src -w /src golang:1.27.3 go test ./...
+```
+
+Common gotchas:
+
+- **Inner containers must trust the MITM CA themselves.** The sidecar trusts the proxy CA and passes
+  `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` into inner containers, but not the CA (see
+  [Sidecar network, proxy, and TLS trust](#sidecar-network-proxy-and-tls-trust)). Anything that does HTTPS
+  inside the container — `go`, `apt`, `apk`, `pip`, `curl` — fails certificate verification until the
+  workload's trust store contains it. Workloads that bundle their own trust store (or whose store path is
+  not writable) need the CA mounted explicitly. In `app`/`agent` the CA lives at
+  `/etc/ssl/certs/iron-proxy.pem`; copy it to the workspace and mount it where the image reads its certs:
+
+  ```sh
+  cp /etc/ssl/certs/iron-proxy.pem cabundle.pem
+
+  docker run --rm \
+    -v "$PWD":/src -w /src \
+    -v cabundle.pem:/etc/ssl/certs/ca-certificates.crt:ro \
+    golang:1.27.3 go test ./...
+  ```
+
+- **Only `./workspace` is shared.** The sidecar mounts `/workspace` (plus its own `/storage` and the
+  socket); `pi-home`, `pi-data`, `pi-pocket-data`, and `proxy-secrets.json` are not visible from inner
+  containers. Pass everything the workload needs through the workspace.
+- **No reach into the stack or the host.** Inner containers egress only through the allowlisted gateway via
+  the sidecar's proxy environment; they cannot reach `app`, `chrome`, `ingress`, or host services, and
+  ports published with `-p` are not reachable from `app`/`agent` either.
+- **Inner `root` is not host `root`.** It maps to `PODMAN_UID` (`10002`) or a subordinate UID, so files a
+  workload writes to `/workspace` are owned by those IDs. Shared paths need group-writable modes
+  (`0775`/`0664`) for `app`/`agent` to keep writing (see
+  [The sidecar runs as its own uid](#the-sidecar-runs-as-its-own-uid)).
+- **Resource limits are the sidecar's.** The sidecar disables per-container cgroups, so `--cpus`/`--memory`
+  on inner containers are not enforced; everything inside shares the sidecar's `mem_limit: 2g`,
+  `cpus: 2`, and `pids_limit: 2048`.
+- **The socket may not be ready (or present) yet.** `app`/`agent` have no startup dependency on the
+  sidecar (it is profile-gated, see the top of this chapter); right after boot — or with the `podman`
+  profile disabled — commands fail with a missing socket. Wait for the sidecar's healthcheck to pass before
+  scripting against it.
 
 ### The sidecar runs as its own uid
 
