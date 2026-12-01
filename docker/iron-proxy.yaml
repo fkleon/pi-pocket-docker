@@ -53,6 +53,7 @@ transforms:
          - auth.docker.io
          - production.cloudflare.docker.com
          - production.cloudfront.docker.com
+         - index.docker.io
         # - ghcr.io
         # - pkg-containers.githubusercontent.com
         # - quay.io

@@ -33,7 +33,7 @@ How the sandbox was tested from the inside, and what those results do and do not
 | `app`         | `docker/app.Dockerfile`                   | internal           | Pi Pocket                                                             |
 | `agent`       | `docker/agent.Dockerfile`                 | internal           | optional interactive Pi CLI, sharing sign-ins and workspace           |
 | `ingress`     | `nginx/nginx-unprivileged:1.31.10-alpine-perl` | frontend, internal | reverse proxy; the only published port                           |
-| `podman`      | `docker/podman-sidecar.Dockerfile`        | sandbox            | optional (`--profile podman`); rootless Podman daemon        |
+| `podman`      | `docker/podman-sidecar.Dockerfile`        | sandbox            | rootless Podman daemon; on by default (`COMPOSE_PROFILES=podman` in `.env`) |
 
 ## Network isolation
 
@@ -83,7 +83,7 @@ The optional `agent` service joins `internal` only. Like the app, it reaches the
 gateway; it is not started by the default `docker compose up`. A separate `sandbox` network (`172.29.0.0/24`,
 `macvlan` on a host dummy link) connects `podman` (`172.29.0.10`) and `gateway` (`172.29.0.2:8888`). The network and
 the gateway's tunnel listener always exist in `docker-compose.yml`; with the `podman` profile off there are simply
-no clients on the segment.
+no clients on the segment. The profile is enabled by default through `COMPOSE_PROFILES=podman` in `.env`.
 
 What can talk to what:
 
@@ -95,7 +95,7 @@ What can talk to what:
 | `app`, `agent`, `chrome` | `gateway`   | 53/UDP | DNS interception (`docker-compose.yml`)         |
 | `app`, `agent`, `chrome` | `gateway`   | 80/443 | DNS-intercepted HTTP/HTTPS (`docker-compose.yml`) |
 | `app`, `agent`, `chrome` | `gateway`   | 8888   | explicit HTTP/HTTPS proxy (`docker-compose.podman.yml`) |
-| `podman` (optional)      | `gateway`   | 8888   | explicit HTTP/HTTPS proxy (`--profile podman`)           |
+| `podman` (on by default) | `gateway`   | 8888   | explicit HTTP/HTTPS proxy (`--profile podman`)           |
 | `gateway`                | internet    | 80/443 | allowed HTTP and HTTPS upstream requests        |
 | `gateway`                | runtime DNS | 53     | upstream lookups for proxy requests             |
 
@@ -244,8 +244,8 @@ configuration and CA:
 - `docker/iron-proxy.yaml` — Iron-proxy listeners, CA paths, and initial host allowlist.
 - `docker/ca-init.sh` and `docker/ca-init.Dockerfile` — initialize the CA and public trust store at startup.
 - `docker/chrome-entrypoint.sh` — imports the current CA into Chrome's NSS database before launching.
-- `docker/podman-sidecar.Dockerfile` and `docker/podman/` — optional rootless Podman sidecar (`--profile podman`
-  in `docker-compose.yml`) for rootful Docker deployments.
+- `docker/podman-sidecar.Dockerfile` and `docker/podman/` — rootless Podman sidecar (`--profile podman` in
+  `docker-compose.yml`, enabled by default via `.env`) for rootful Docker deployments.
 - A remote extension (`whimsical.ts`) is fetched from GitHub at build time.
 
 ## Run the Pi CLI
@@ -267,10 +267,11 @@ gateway for egress. On other host architectures it needs container-runtime emula
 
 For **rootful Docker** deployments (`docker-compose.yml` only — do not combine with `docker-compose.podman.yml`),
 the `podman` profile adds a rootless `podman` sidecar service and exposes its Unix socket
-(`/run/podman/podman.sock`, symlinked at `/var/run/docker.sock`) to `app` and `agent`:
+(`/run/podman/podman.sock`, symlinked at `/var/run/docker.sock`) to `app` and `agent`. The repository's `.env`
+sets `COMPOSE_PROFILES=podman`, so a plain `docker compose up` already includes the sidecar; disable it with:
 
 ```bash
-docker compose --profile podman up -d --build
+COMPOSE_PROFILES= docker compose up -d --build
 ```
 
 Both `app` and `agent` include `podman-remote` (with `podman` and `docker` symlinks) and `DOCKER_HOST` /
@@ -287,8 +288,8 @@ seconds after boot; the sidecar's healthcheck reports readiness.
 sidecar's network namespace, keeping `sandbox` on an isolated `macvlan` segment prevents both `podman` (`172.29.0.10`)
 and inner containers from reaching host `0.0.0.0` services via a bridge gateway. `gateway` always joins `sandbox` at
 `172.29.0.2` and binds the tunnel listener there (`IRON_PROXY_TUNNEL_LISTEN=172.29.0.2:8888`); with the `podman`
-profile off nothing reaches it. Uncomment the
-container registry domains you need in `docker/iron-proxy.yaml` before pulling images.
+profile off nothing reaches it. The Docker.io registry domains `index.docker.io` are allowlisted in
+`docker/iron-proxy.yaml` already; other external registries are opt-in — uncomment the domains you need.
 
 Because `app` (`internal`) and `podman` (`sandbox`) share no network, inner containers cannot reach `app:8787`,
 `chrome:9222`, or `ingress`, and `app` cannot connect to ports published (`-p`) on `podman`'s network interface.
@@ -376,7 +377,7 @@ Named volumes hold internal stack state, and `./workspace` (or `PI_WORKSPACE_DIR
 | `chrome-nssdb`   | `/home/user/.local/share/pki/nssdb` | Chrome's writable NSS certificate database                              |
 | `ca-private`     | `/run/iron-proxy` (gateway)         | CA signing key and certificate                                          |
 | `ca-public`      | `/etc/ssl/certs` (`/etc/iron-proxy-certs` on `podman`) | public system roots and proxy CA; regenerated by `ca-init` |
-| `podman-storage` | `/storage` (optional `podman`)      | rootless Podman image layers and container storage                      |
+| `podman-storage` | `/storage` (in the `podman` service)  | rootless Podman image layers and container storage                      |
 | `podman-sock`    | `/run/podman` (optional sidecar)    | shared Podman API socket directory (`podman`, `app`, `agent`)           |
 
 ## Container identities and bind mounts
@@ -471,7 +472,7 @@ For a host-side test without containers, set `IRON_PROXY_BIN` to the verified v0
 
 - The container runtime must permit the gateway's namespaced `net.ipv4.ip_unprivileged_port_start` sysctl.
 - Iron-proxy is pinned to version `0.61.0` without an image digest; pin digests for `iron-proxy`, Chrome, and other
-  third-party images (and `quay.io/podman/stable:latest` if using the `podman` profile)
+  third-party images (and `quay.io/podman/stable:latest` for the `podman` sidecar, which is on by default)
   for a fully reproducible deployment.
 - The app image installs `git`, `ca-certificates`, `ripgrep`, `fd-find`, and `podman-remote` (with `podman` and
   `docker` symlinks) on a Debian base, so Pi's shell tools work. It does not install a browser: that is the `chrome`

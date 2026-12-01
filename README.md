@@ -6,7 +6,8 @@ Docker (rootful) and Podman (rootless) deployment for Pi Pocket and Pi Agent.
 
 - **Docker Engine 29 or newer** (alternatively Podman 6 or newer).
 - **Docker Compose v5** (alternatively Podman Compose 1.6).
-- About 3 GB of memory for the default stack, most of it for the browser.
+- About 3 GB of memory for the default stack, most of it for the browser, plus up to 2 GB more while the
+  Podman sidecar (enabled by default) runs nested containers.
 
 See [docker/README.md](docker/README.md) for network layout, allowlist configuration, persistent volumes, and operations.
 
@@ -29,6 +30,7 @@ See [docker/README.md](docker/README.md) for network layout, allowlist configura
 
    ```sh
    cp proxy-secrets.example.json proxy-secrets.json
+   vim proxy-secrets.json
    ```
 
 3. **Build and start the stack:**
@@ -57,13 +59,6 @@ This tool comes with two primary interfaces:
   docker compose run --rm agent
   ```
 
-* To allow `app` and `agent` to run nested containers on rootful Docker via an
-  unprivileged Podman sidecar, start the stack with the `podman` profile:
-
-  ```sh
-  docker compose --profile podman up -d --build
-  ```
-
 ## Alternative deployment options
 
 1. **Docker deployment** (using transparent DNS interception):
@@ -74,6 +69,11 @@ This tool comes with two primary interfaces:
    docker compose up --build
    ```
 
+   In the Docker deployment, `app` and `agent` can run nested containers
+   on via an unprivileged Podman sidecar. The repository's `.env` enables the
+   `podman` profile by default. You need to explicitly disable this if not
+   needed.
+
 2. **Podman deployment** (using explicit HTTP proxy):
 
    Use the `docker-compose.podman.yml` file:
@@ -81,3 +81,6 @@ This tool comes with two primary interfaces:
    ```sh
    docker compose -f docker-compose.podman.yml up --build
    ```
+
+   In the Podman deployment, nested containers are not available.
+

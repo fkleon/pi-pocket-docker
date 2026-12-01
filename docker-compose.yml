@@ -2,10 +2,12 @@ name: pi-pocket
 
 # Docker stack: uses transparent DNS interception (172.28.0.2:53 -> :80/:443).
 #
-# Optional rootless Podman sidecar for rootful Docker deployments (Docker only;
-# do not combine with `docker-compose.podman.yml`), allowing app and agent to
-# run `podman` / `docker` commands without mounting the host socket. Enable it
-# with the `podman` compose profile:
+# Rootless Podman sidecar for rootful Docker deployments (Docker only; do not
+# combine with `docker-compose.podman.yml`), allowing app and agent to run
+# `podman` / `docker` commands without mounting the host socket. It is gated
+# behind the `podman` compose profile, which the repository's `.env` enables by
+# default (`COMPOSE_PROFILES=podman`). Disable it with `COMPOSE_PROFILES=`, or
+# enable it explicitly on a checkout without that `.env` line:
 #
 #   docker compose --profile podman up -d --build
 #
