@@ -65,6 +65,11 @@ services:
       file: docker-compose.base.yml
       service: chrome
     environment: *proxy-environment
+    # Shares app's network namespace. Compose does not infer a dependency
+    # from network_mode, so without this chrome can start before app and
+    # fail to join its namespace.
+    depends_on:
+      - app
     # Runs in app's network namespace: app reaches DevTools on 127.0.0.1:9222,
     # and the other sandbox containers reach it on app's address. See
     # docker-compose.yml and docker/README.md, "Chrome DevTools".

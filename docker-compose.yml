@@ -145,6 +145,11 @@ services:
     extends:
       file: docker-compose.base.yml
       service: chrome
+    # Shares app's network namespace. Compose does not infer a dependency
+    # from network_mode, so without this chrome can start before app and
+    # fail to join its namespace.
+    depends_on:
+      - app
     # Runs in app's network namespace, so app reaches DevTools on
     # 127.0.0.1:9222 without a network hop. Chromium binds every interface of
     # that namespace, so the other sandbox containers reach the endpoint too;
