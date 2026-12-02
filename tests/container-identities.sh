@@ -30,9 +30,9 @@ gateway_uid=$(compose exec -T gateway id -u | tr -d '\r\n')
 ca_uid=$(compose run --rm --no-deps --entrypoint id ca-init -u | tr -d '\r\n')
 [ "$gateway_uid" = "$ca_uid" ]
 [ "$gateway_uid" != "$app_uid" ]
-compose exec -T gateway sh -eu -c 'test -r /run/iron-proxy/ca.key; test -r /run/secrets/iron-proxy'
-compose exec -T app sh -eu -c 'test ! -e /run/iron-proxy/ca.key; test ! -e /run/secrets/iron-proxy'
-compose exec -T chrome sh -eu -c 'test ! -e /run/iron-proxy/ca.key; test ! -e /run/secrets/iron-proxy; test -w "$HOME/.local/share/pki/nssdb"'
+compose exec -T gateway sh -eu -c 'test -r /run/iron-proxy/ca.key; test -n "${TYPESAFE_API_KEY:-}"'
+compose exec -T app sh -eu -c 'test ! -e /run/iron-proxy/ca.key; test -z "${TYPESAFE_API_KEY:-}"'
+compose exec -T chrome sh -eu -c 'test ! -e /run/iron-proxy/ca.key; test -z "${TYPESAFE_API_KEY:-}"; test -w "$HOME/.local/share/pki/nssdb"'
 
 # Test shared workspace access and chrome read-only mount enforcement.
 name=.identity-test-$$

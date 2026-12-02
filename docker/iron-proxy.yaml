@@ -73,10 +73,13 @@ transforms:
   - name: secrets
     config:
       secrets:
+        # Secrets come from the gateway container environment, which Compose
+        # loads from ./secrets.env (env_file). The host file is never mounted,
+        # so its ownership and mode do not matter to the gateway.
+        # Cove AI API
         - source:
-            type: file
-            path: /run/secrets/iron-proxy
-            json_key: TYPESAFE_API_KEY
+            type: env
+            var: TYPESAFE_API_KEY
           replace:
             proxy_value: proxy-typesafe-token
             match_headers: [Authorization]
@@ -87,9 +90,8 @@ transforms:
               require_tls: true
 
         - source:
-            type: file
-            path: /run/secrets/iron-proxy
-            json_key: GITHUB_RO_KEY
+            type: env
+            var: GITHUB_RO_KEY
           inject:
             header: "Authorization"
             formatter: 'Basic {{ base64 "x-access-token:" .Value }}'
@@ -100,9 +102,8 @@ transforms:
               require_tls: true
 
         - source:
-            type: file
-            path: /run/secrets/iron-proxy
-            json_key: GOGS_RW_KEY
+            type: env
+            var: GOGS_RW_KEY
           inject:
             header: "Authorization"
             formatter: 'Basic {{ base64 "pi-agent:" .Value }}'

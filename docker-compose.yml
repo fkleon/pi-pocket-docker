@@ -59,10 +59,6 @@ x-logging: &default-logging
     max-size: "10m"
     max-file: "3"
 
-secrets:
-  iron-proxy:
-    file: proxy-secrets.json
-
 networks:
   # macvlan, not a bridge. A Docker bridge gives the host an address on the
   # sandbox subnet (the gateway, 172.28.0.1), so every host service bound to

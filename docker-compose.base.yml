@@ -50,10 +50,6 @@ x-hardened: &hardened
   restart: unless-stopped
   logging: *default-logging
 
-secrets:
-  iron-proxy:
-    file: proxy-secrets.json
-
 configs:
   iron_proxy_conf:
     file: ./docker/iron-proxy.yaml
@@ -115,14 +111,17 @@ services:
     configs:
       - source: iron_proxy_conf
         target: /etc/iron-proxy.yaml
+    # Secret values come
+    # from ./secrets.env, which Compose reads on the host at startup; the file
+    # is never mounted, so host ownership/mode only matter to the compose user.
+    env_file:
+      - ./secrets.env
     volumes:
       - ca-private:/run/iron-proxy:ro
     sysctls:
       net.ipv4.ip_unprivileged_port_start: 0
     tmpfs:
       - /tmp
-    secrets:
-      - iron-proxy
     mem_limit: 256m
     cpus: 0.5
     extra_hosts: *internal-hosts

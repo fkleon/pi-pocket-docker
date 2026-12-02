@@ -2,4 +2,6 @@
 /secrets/iron-proxy/
 /docker/iron-proxy-ca.crt
 # Local Iron-proxy credentials.
+/secrets.env
+# Legacy file-backed secret (pre-1.1.0 stacks); keep ignored in case a local copy lingers.
 /proxy-secrets.json

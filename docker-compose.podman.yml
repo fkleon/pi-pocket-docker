@@ -14,10 +14,6 @@ x-internal: &internal
     gateway:
       condition: service_healthy
 
-secrets:
-  iron-proxy:
-    file: proxy-secrets.json
-
 networks:
   # Rootless Podman uses an internal bridge inside --rootless-netns rather than
   # macvlan: netavark validates `parent` against the host netns at network

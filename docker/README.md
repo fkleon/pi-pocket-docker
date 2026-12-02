@@ -385,8 +385,9 @@ Common gotchas:
   ```
 
 - **Only `./workspace` is shared.** The sidecar mounts `/workspace` (plus its own `/storage` and the
-  socket); `pi-home`, `pi-data`, `pi-pocket-data`, and `proxy-secrets.json` are not visible from inner
-  containers. Pass everything the workload needs through the workspace.
+  socket); `pi-home`, `pi-data`, `pi-pocket-data`, and the gateway's secret environment
+  (sourced from `secrets.env`) are not visible from inner containers. Pass everything the workload
+  needs through the workspace.
 - **No reach into the stack or the host.** Inner containers egress only through the allowlisted gateway via
   the sidecar's proxy environment; they cannot reach `app`, `chrome`, `ingress`, or host services, and
   ports published with `-p` are not reachable from `app`/`agent` either.
@@ -452,7 +453,7 @@ expose kernel user-namespace attack surface on the sidecar, and anyone with acce
 (including `--security-opt`) for inner containers, though inner containers remain unprivileged relative to the host.
 
 The sidecar mounts `./workspace:/workspace` (not `pi-home`, `pi-data`, `pi-pocket-data`, `ca-private`, or
-`proxy-secrets.json`). Because `podman` runs as `PODMAN_UID` (`10002`) with `APP_GID` (`10001`) as a supplementary
+`secrets.env`). Because `podman` runs as `PODMAN_UID` (`10002`) with `APP_GID` (`10001`) as a supplementary
 group, inner containers can read `0755`/`0644` files created by `app`/`agent`, while writing to `/workspace` requires
 group-writable permissions (`0775`/`0664`), and files created by inner containers are owned by `10002` (or subordinate
 UIDs `100000+` when running non-root inside the container).
@@ -498,12 +499,13 @@ share `APP_UID`/`APP_GID`, and `gateway` and `ca-init` need compatible mappings 
 systems, arrange appropriate labels for bind mounts too. Do not recursively change ownership or labels without
 understanding the impact on host files.
 
-`proxy-secrets.json` (copied from `proxy-secrets.example.json`) is a file-backed Compose secret mounted only in
-`gateway`. It must be readable by the gateway's mapped UID `10003`. Docker Compose file-backed secrets may retain
-host-file ownership and permissions, so a mode-0600 file owned by another user will not work merely by setting
-Compose secret `uid`/`gid`. Grant the gateway read access using an appropriate host ACL or use a suitable secret
-provider; for rootless Podman the host-mapped UID and SELinux label must be used. Avoid making credentials
-world-readable. The file is excluded from Git and the root build context.
+`secrets.env` (copied from `secrets.example.env`) holds any secrets to be injected by the egress proxy.
+Compose loads the file on the
+host and passes the values into the `gateway` container environment; the gateway's secret transforms
+read them with `type: env` sources. The file is never mounted, so its ownership and mode only matter
+to the user who runs Compose — keep it mode 0600, no host UID mapping needed. The values are visible
+in the gateway container's environment (`docker inspect gateway`, `/proc/<pid>/environ` inside that
+container) and nowhere else. The file is excluded from Git and the root build context.
 
 ## Security
 

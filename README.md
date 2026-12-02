@@ -26,14 +26,14 @@ See [docker/README.md](docker/README.md) for network layout, allowlist configura
    vim .env
    ```
 
-3. **Create the `proxy-secrets.json` file**:
+3. **Create `secrets.env`**:
 
    You can also add git author information in here which is shared into
    the sandbox.
 
    ```sh
-   cp proxy-secrets.example.json proxy-secrets.json
-   vim proxy-secrets.json
+   cp secrets.example.env secrets.env
+   vim secrets.env
    ```
 
 4. **Build and start the stack:**
