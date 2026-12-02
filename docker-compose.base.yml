@@ -4,6 +4,12 @@
 x-secrets-environment: &secrets-environment
   TYPESAFE_API_KEY: proxy-typesafe-token
 
+x-git-environment: &git-environment
+  GIT_AUTHOR_NAME: ${GIT_NAME?}
+  GIT_AUTHOR_EMAIL: ${GIT_EMAIL?}
+  GIT_COMMITTER_NAME: ${GIT_NAME?}
+  GIT_COMMITTER_EMAIL: ${GIT_EMAIL?}
+
 x-ca-environment: &ca-environment
   SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
   SSL_CERT_DIR: /etc/ssl/certs
@@ -168,7 +174,7 @@ services:
         APP_GID: ${APP_GID?}
     image: local/pi-pocket:${PI_POCKET_VERSION:-latest}
     environment:
-      <<: [*ca-environment, *secrets-environment]
+      <<: [*ca-environment, *secrets-environment, *git-environment]
       PI_POCKET_BROWSER_URL: http://127.0.0.1:9222
       PI_POCKET_GUARD: off
       PI_POCKET_PORT: 8787
@@ -207,7 +213,7 @@ services:
     stdin_open: true
     tty: true
     environment:
-      <<: [*ca-environment, *secrets-environment]
+      <<: [*ca-environment, *secrets-environment, *git-environment]
       PI_CODING_AGENT_DIR: /home/user/.pi/agent
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=128m
