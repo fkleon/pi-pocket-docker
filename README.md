@@ -20,20 +20,23 @@ See [docker/README.md](docker/README.md) for network layout, allowlist configura
    cd pi-pocket-docker
    ```
 
-2. **Set your UID and GID in `.env`**:
+2. **Edit `.env`** with your UID and GID:
 
    ```sh
    vim .env
    ```
 
-2. **Create the `proxy-secrets.json` file**:
+3. **Create the `proxy-secrets.json` file**:
+
+   You can also add git author information in here which is shared into
+   the sandbox.
 
    ```sh
    cp proxy-secrets.example.json proxy-secrets.json
    vim proxy-secrets.json
    ```
 
-3. **Build and start the stack:**
+4. **Build and start the stack:**
 
    ```sh
    docker compose up -d --build
@@ -83,4 +86,3 @@ This tool comes with two primary interfaces:
    ```
 
    In the Podman deployment, nested containers are not available.
-
