@@ -19,7 +19,7 @@ RUN apt-get update && \
     && ln -s /usr/bin/podman-remote /usr/local/bin/docker \
     && mkdir -p /run/podman \
     && ln -s /run/podman/podman.sock /run/docker.sock \
-    rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/*
 
 COPY --from=node /usr/local/bin /usr/local/bin/
 COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
@@ -70,13 +70,14 @@ USER root
 COPY src/pi-pocket/package.json src/pi-pocket/package-lock.json /app/
 RUN npm ci --omit=dev --prefix=/app
 
-COPY --parents \
-  ./src/pi-pocket/./bin/ \
-  ./src/pi-pocket/./docs/ \
-  ./src/pi-pocket/./src/ \
-  ./src/pi-pocket/./types/ \
-  ./src/pi-pocket/./web/ \
-  /app/
+# Pi Pocket application files. One explicit COPY per directory: COPY
+# --parents is a BuildKit-only extension that the legacy builder ignores, which
+# flattened these directories into /app/.
+COPY ./src/pi-pocket/bin/ /app/bin/
+COPY ./src/pi-pocket/docs/ /app/docs/
+COPY ./src/pi-pocket/src/ /app/src/
+COPY ./src/pi-pocket/types/ /app/types/
+COPY ./src/pi-pocket/web/ /app/web/
 
 EXPOSE 8787
 
