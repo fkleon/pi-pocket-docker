@@ -19,9 +19,10 @@ clients of a podman sidecar — most things "don't work" by design, not by bug.
   your own auth headers for covered hosts, and don't be surprised when an
   endpoint that 401s outside this sandbox works in here.
 - **HTTPS is intercepted by the proxy.** The proxy CA is in the trust store
-  here as `iron-proxy.pem` (`/etc/ssl/certs/iron-proxy.pem`), which
-  `SSL_CERT_FILE` / `SSL_CERT_DIR` already point at. Anything that ignores the
-  standard store needs it explicitly (next section).
+  here at `/etc/ssl/certs/iron-proxy.pem`, and the combined   system + proxy
+  bundle is `/etc/ssl/certs/ca-certificates.crt`. Common tools are preconfigured
+  via environment variables to point at them. Anything that ignores the standard
+  store needs the bundle explicitly (next section).
 
 ## Running dev tools
 
@@ -35,16 +36,25 @@ clients of a podman sidecar — most things "don't work" by design, not by bug.
 - **Expose the MITM CA to containers that do network access.** Inner
   containers do not inherit the proxy CA, so HTTPS workloads fail certificate
   verification until you mount it — especially images that bundle their own
-  trust store (Go, Java, Rust):
+  trust store (Go, Java, Rust). Mount sources resolve on the sidecar, which
+  carries the same trust store at `/etc/iron-proxy-certs` (combined system +
+  proxy bundle `ca-certificates.crt`, proxy CA `iron-proxy.pem`), so bind
+  mount it directly — no copying needed:
 
   ```sh
-  cp /etc/ssl/certs/iron-proxy.pem cabundle.pem
-
   docker run --rm \
     -v "$PWD":/src -w /src \
-    -v cabundle.pem:/etc/ssl/certs/ca-certificates.crt:ro \
+    -v /etc/iron-proxy-certs/ca-certificates.crt:/etc/ssl/certs/ca-certificates.crt:ro \
     golang:1.27.3 go test ./...
   ```
+
+  If the workload's store is not at the default path, mount the bundle where
+  it expects one and/or forward the trust-store env vars with `-e` — the same
+  names set in this sandbox, e.g.
+  `-e CURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt`.
+  Note Go/Java/Rust runtime bundles are files *inside the image*, so the mount
+  (or an image-specific var like `-e SSL_CERT_FILE=...`) is still required;
+  env vars alone only help tools that read them at all.
 - **Only the workspace is shared.** Inner containers see `/workspace` and
   nothing else from this environment — not your home directory, Pi's data, or
   host secrets — so pass what a workload needs through the workspace. Mount
