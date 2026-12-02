@@ -25,15 +25,16 @@ How the sandbox was tested from the inside, and what those results do and do not
 
 ## Services
 
-| Service       | Built from / image                        | Networks           | Purpose                                                               |
-|---------------|-------------------------------------------|--------------------|-----------------------------------------------------------------------|
-| `ca-init`     | `docker/ca-init.Dockerfile`               | none               | one-shot CA and system trust-store initialization                     |
-| `gateway`     | `ironsh/iron-proxy:0.61.0`                | internal, edge, sandbox | DNS interception and allowlisted HTTP/HTTPS MITM proxy |
-| `chrome`      | `docker/chrome.Dockerfile`                | `service:app`      | browser with the proxy CA imported into its NSS database              |
-| `app`         | `docker/app.Dockerfile`                   | internal           | Pi Pocket                                                             |
-| `agent`       | `docker/agent.Dockerfile`                 | internal           | optional interactive Pi CLI, sharing sign-ins and workspace           |
-| `ingress`     | `nginx/nginx-unprivileged:1.31.10-alpine-perl` | frontend, internal | reverse proxy; the only published port                           |
-| `podman`      | `docker/podman-sidecar.Dockerfile`        | sandbox            | rootless Podman daemon; on by default (`COMPOSE_PROFILES=podman` in `.env`) |
+| Service       | Built from / image                             | Networks                | Purpose                                                                       |
+| ------------- | ---------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------- |
+| `ca-init`     | `docker/ca-init.Dockerfile`                    | none                    | one-shot CA and system trust-store initialization                             |
+| `gateway`     | `ironsh/iron-proxy:0.61.0`                     | internal, edge, sandbox | DNS interception and allowlisted HTTP/HTTPS MITM proxy                        |
+| `chrome`      | `docker/chrome.Dockerfile`                     | `service:app`           | browser with the proxy CA imported into its NSS database (`pocket` profile)   |
+| `app`         | `docker/app.Dockerfile`                        | internal                | Pi Pocket (`pocket` profile)                                                  |
+| `agent`       | `docker/agent.Dockerfile`                      | internal                | optional interactive Pi CLI, sharing sign-ins and workspace (`agent` profile) |
+| `claude-code` | `docker/claude-code.Dockerfile`                | internal                | optional interactive Claude Code CLI (`claude` profile)                       |
+| `ingress`     | `nginx/nginx-unprivileged:1.31.10-alpine-perl` | frontend, internal      | reverse proxy; the only published port (`pocket` profile)                     |
+| `podman`      | `docker/podman-sidecar.Dockerfile`             | sandbox                 | rootless Podman daemon; on by default (`COMPOSE_PROFILES=podman` in `.env`)   |
 
 ## Network isolation
 
@@ -134,17 +135,17 @@ With the `podman` profile, the sidecar runs on its own isolated segment:
 
 What can talk to what:
 
-| From                     | To          | Port   | What                                            |
-|--------------------------|-------------|--------|-------------------------------------------------|
-| host                     | `ingress`   | 8787   | the published app                               |
-| `ingress`                | `app`       | 8787   | reverse proxy                                   |
-| `app`                    | `chrome`    | 9222   | the DevTools protocol                           |
-| `app`, `agent`, `chrome` | `gateway`   | 53/UDP | DNS interception (`docker-compose.yml`)         |
-| `app`, `agent`, `chrome` | `gateway`   | 80/443 | DNS-intercepted HTTP/HTTPS (`docker-compose.yml`) |
+| From                     | To          | Port   | What                                                    |
+| ------------------------ | ----------- | ------ | ------------------------------------------------------- |
+| host                     | `ingress`   | 8787   | the published app                                       |
+| `ingress`                | `app`       | 8787   | reverse proxy                                           |
+| `app`                    | `chrome`    | 9222   | the DevTools protocol                                   |
+| `app`, `agent`, `chrome` | `gateway`   | 53/UDP | DNS interception (`docker-compose.yml`)                 |
+| `app`, `agent`, `chrome` | `gateway`   | 80/443 | DNS-intercepted HTTP/HTTPS (`docker-compose.yml`)       |
 | `app`, `agent`, `chrome` | `gateway`   | 8888   | explicit HTTP/HTTPS proxy (`docker-compose.podman.yml`) |
-| `podman` (on by default) | `gateway`   | 8888   | explicit HTTP/HTTPS proxy (`--profile podman`)           |
-| `gateway`                | internet    | 80/443 | allowed HTTP and HTTPS upstream requests        |
-| `gateway`                | runtime DNS | 53     | upstream lookups for proxy requests             |
+| `podman` (on by default) | `gateway`   | 8888   | explicit HTTP/HTTPS proxy (`--profile podman`)          |
+| `gateway`                | internet    | 80/443 | allowed HTTP and HTTPS upstream requests                |
+| `gateway`                | runtime DNS | 53     | upstream lookups for proxy requests                     |
 
 What cannot happen:
 
@@ -226,7 +227,9 @@ resolve real upstream addresses, including local names supplied by your host's D
 remains blocked by the internal network.
 
 The defaults allow `radius.earendil.com`, `radius.pi.dev`, `pi.dev`, the listed GitHub hosts, the local Git host,
-package registries, and `api.typesafe.ai`. Edit the transform's `domains` or rules for your providers; the same file
+package registries, `api.typesafe.ai`, and the Claude Code endpoints (`claude.ai`, `api.anthropic.com`; the former
+is also the OAuth host for Claude Code's subscription auth). Edit the transform's `domains` or rules for your
+providers; the same file
 also configures secret replacement and injection. After editing it, recreate the gateway:
 
 ```bash
@@ -309,6 +312,23 @@ docker compose -f docker-compose.podman.yml --profile agent run --build --rm age
 The container targets `linux/amd64`, is available only on the internal network, and uses the same allowlisted
 gateway for egress. On other host architectures it needs container-runtime emulation. `docker compose up` without the
 `agent` profile does not start it.
+
+## Run Claude Code
+
+The `claude-code` container runs [Claude Code](https://code.claude.com/) from the pinned
+`CLAUDE_CODE_VERSION` (`.env`). It shares the `./workspace` bind mount with the other harnesses and persists its
+configuration and credentials in the `claude-home` volume (`/home/user`, i.e. `~/.claude`).
+
+```bash
+docker compose --profile claude run --build --rm claude-code
+# Or for Podman:
+docker compose -f docker-compose.podman.yml --profile claude run --build --rm claude-code
+```
+
+No Anthropic API keys are injected: Claude Code performs its own claude.ai subscription OAuth on first run (the browser flow
+runs through the allowlist's `claude.ai` and `api.anthropic.com` entries) and stores the resulting credentials in
+`~/.claude`. `pocket` and `claude` are meant to be chosen per deployment; combining them is possible but the
+`claude-home` and `pi-home` volumes keep their state separate.
 
 ## Podman sidecar (running containers from `app` / `agent`)
 
@@ -461,27 +481,57 @@ group, inner containers can read `0755`/`0644` files created by `app`/`agent`, w
 group-writable permissions (`0775`/`0664`), and files created by inner containers are owned by `10002` (or subordinate
 UIDs `100000+` when running non-root inside the container).
 
+### Nested containers without the sidecar (socket bind mount)
+
+Every harness image (`app`, `agent`, `claude-code`) ships `podman-remote` with `podman` and `docker` symlinks, plus
+the `/run/podman/podman.sock -> /run/docker.sock` symlink. In a Docker deployment the sidecar is the default way to
+get nested containers, but any harness can instead talk to a socket you mount yourself, e.g. the host's Docker or
+rootless Podman socket:
+
+```yaml
+services:
+  claude-code:  # or app / agent
+    environment:
+      DOCKER_HOST: unix:///run/docker.sock
+      CONTAINER_HOST: unix:///run/docker.sock
+    volumes:
+      - /var/run/docker.sock:/run/docker.sock      # rootful host Docker
+      # - ${XDG_RUNTIME_DIR:-/run/user/1000}/podman/podman.sock:/run/podman/podman.sock  # rootless Podman
+```
+
+Notes:
+
+- The harness runs as `APP_UID`; for a rootless socket, make the socket group-readable by `APP_GID`
+  (`podman system service` sockets are `0660`), or the commands will be refused.
+- Egress of inner containers is no longer filtered by the gateway: they inherit the harness's network namespace and
+  leave through the host's network, and the MITM CA is not passed to them. Only use this for harnesses you trust
+  with the full host socket. The sidecar exists precisely to keep both of those out of the sandbox.
+- The sidecar and a bind-mounted socket are alternatives: with the sidecar off and no socket mounted, the
+  `docker`/`podman` commands simply fail with a missing socket.
+
 ## Data and the workspace
 
 Named volumes hold internal stack state, and `./workspace` (or `PI_WORKSPACE_DIR`) is bind-mounted into `/workspace`:
 
-| Mount / Volume   | Mounted at                          | Holds                                                                   |
-|------------------|-------------------------------------|-------------------------------------------------------------------------|
-| `pi-home`        | `/home/user`                        | `$HOME`: git config, SSH keys, package caches, and other per-user state |
-| `pi-data`        | `/home/user/.pi`                    | Pi's sign-ins, models, skills, sessions, and MCP config                 |
-| `pi-pocket-data` | `/home/user/.pi-pocket`             | Pi Pocket's `config.json`, `pocket.sqlite`, drop-ins, and themes        |
-| `pi-workspace`   | `/workspace`                        | host bind mount to `${PI_WORKSPACE_DIR:-./workspace}`                   |
-| `chrome-nssdb`   | `/home/user/.local/share/pki/nssdb` | Chrome's writable NSS certificate database                              |
-| `ca-private`     | `/run/iron-proxy` (gateway)         | CA signing key and certificate                                          |
-| `ca-public`      | `/etc/ssl/certs` (`/etc/iron-proxy-certs` on `podman`) | public system roots and proxy CA; regenerated by `ca-init` |
-| `podman-storage` | `/storage` (in the `podman` service)  | rootless Podman image layers and container storage                      |
-| `podman-sock`    | `/run/podman` (optional sidecar)    | shared Podman API socket directory (`podman`, `app`, `agent`)           |
+| Mount / Volume   | Mounted at                                             | Holds                                                                   |
+| ---------------- | ------------------------------------------------------ | ----------------------------------------------------------------------- |
+| `pi-home`        | `/home/user`                                           | `$HOME`: git config, SSH keys, package caches, and other per-user state |
+| `pi-data`        | `/home/user/.pi`                                       | Pi's sign-ins, models, skills, sessions, and MCP config                 |
+| `pi-pocket-data` | `/home/user/.pi-pocket`                                | Pi Pocket's `config.json`, `pocket.sqlite`, drop-ins, and themes        |
+| `claude-home`    | `/home/user` (in `claude-code`)                        | Claude Code's `~/.claude`: config, OAuth credentials, and session state |
+| `pi-workspace`   | `/workspace`                                           | host bind mount to `${PI_WORKSPACE_DIR:-./workspace}`                   |
+| `chrome-nssdb`   | `/home/user/.local/share/pki/nssdb`                    | Chrome's writable NSS certificate database                              |
+| `ca-private`     | `/run/iron-proxy` (gateway)                            | CA signing key and certificate                                          |
+| `ca-public`      | `/etc/ssl/certs` (`/etc/iron-proxy-certs` on `podman`) | public system roots and proxy CA; regenerated by `ca-init`              |
+| `podman-storage` | `/storage` (in the `podman` service)                   | rootless Podman image layers and container storage                      |
+| `podman-sock`    | `/run/podman` (optional sidecar)                       | shared Podman API socket directory (`podman`, `app`, `agent`)           |
 
 ## Container identities and bind mounts
 
-`app`, `agent`, `chrome`, and `ca-init` define a non-root account named `user` with `HOME=/home/user`. By default,
-`app`, `agent`, and `chrome` share UID/GID `10001` (`APP_UID`/`APP_GID`), `gateway` and `ca-init` run as UID/GID
-`10003`, and `ingress` runs as `nginx`. With the `podman` profile enabled, `podman` runs as UID/GID
+`app`, `agent`, `claude-code`, `chrome`, and `ca-init` define a non-root account named `user` with `HOME=/home/user`.
+By default,
+`app`, `agent`, `claude-code`, and `chrome` share UID/GID `10001` (`APP_UID`/`APP_GID`), `gateway` and `ca-init` run
+as UID/GID `10003`, and `ingress` runs as `nginx`. With the `podman` profile enabled, `podman` runs as UID/GID
 `10002` (`PODMAN_UID`/`PODMAN_GID`) with `APP_GID` as a supplementary group. Chrome mounts `/workspace`
 read-only so it can read workspace files created by `app` and `agent` without being able to modify them. All base
 services drop capabilities, including the CA initializer.
@@ -491,7 +541,7 @@ older version. Back up anything needed and create new volumes before starting it
 all named volumes (including the CA), while leaving the host `./workspace` directory intact.
 
 For a rootful Docker host, set `APP_UID` and `APP_GID` in `.env` to match your host user's UID/GID, rebuild `app`,
-`agent`, and `chrome`, and ensure `./workspace` (`PI_WORKSPACE_DIR`) is writable by that identity. The build args
+`agent`, `claude-code`, and `chrome`, and ensure `./workspace` (`PI_WORKSPACE_DIR`) is writable by that identity. The build args
 create the `user` account with those IDs; changing them later does not change ownership of existing named volumes.
 Do not select UID or GID 0.
 

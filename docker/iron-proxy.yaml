@@ -36,6 +36,13 @@ transforms:
         - api.githubcopilot.com
         - api.typesafe.ai
 
+        # Claude Code (claude.ai subscription; the CLI handles OAuth itself)
+        - claude.ai
+        - api.anthropic.com
+        - platform.claude.com
+        - docs.claude.com
+        # - mcp-proxy.anthropic.com
+
         # Source code
         - github.com
         - github.githubassets.com

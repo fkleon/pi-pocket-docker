@@ -4,6 +4,10 @@ name: pi-pocket
 # transparent DNS interception, because aardvark-dns refuses to forward
 # external DNS on internal: true networks. Static IPs and extra_hosts are
 # inherited from docker-compose.base.yml.
+#
+# Harness profiles (choose one per deployment): `pocket` (Pi Pocket web UI),
+# `agent` (Pi Agent TUI), `claude` (Claude Code). `pocket` and `agent` can be
+# combined for the full stack. A harness must be selected explicitly.
 x-proxy-environment: &proxy-environment
   HTTP_PROXY: http://gateway:8888
   HTTPS_PROXY: http://gateway:8888
@@ -60,6 +64,8 @@ services:
     extends:
       file: docker-compose.base.yml
       service: chrome
+    profiles:
+      - pocket
     environment: *proxy-environment
     # Shares app's network namespace. Compose does not infer a dependency
     # from network_mode, so without this chrome can start before app and
@@ -81,6 +87,8 @@ services:
     extends:
       file: docker-compose.base.yml
       service: app
+    profiles:
+      - pocket
     environment:
       <<: *proxy-environment
       NODE_USE_ENV_PROXY: 1
@@ -105,10 +113,28 @@ services:
       gateway:
         condition: service_healthy
 
+  claude-code:
+    <<: *internal
+    extends:
+      file: docker-compose.base.yml
+      service: claude-code
+    profiles:
+      - claude
+    environment:
+      <<: *proxy-environment
+      NODE_USE_ENV_PROXY: 1
+    depends_on:
+      ca-init:
+        condition: service_completed_successfully
+      gateway:
+        condition: service_healthy
+
   ingress:
     extends:
       file: docker-compose.base.yml
       service: ingress
+    profiles:
+      - pocket
     depends_on:
       - app
 
@@ -119,6 +145,7 @@ volumes:
   pi-home:
   pi-pocket-data:
   pi-data:
+  claude-home:
   pi-workspace:
     driver: local
     driver_opts:

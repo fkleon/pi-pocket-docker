@@ -76,6 +76,7 @@ volumes:
   pi-home:
   pi-pocket-data:
   pi-data:
+  claude-home:
   pi-workspace:
     driver: local
     driver_opts:
@@ -224,6 +225,37 @@ services:
       - *ca-certs
       - pi-home:/home/user
       - pi-data:/home/user/.pi
+      - pi-workspace:/workspace
+    working_dir: /workspace
+    extra_hosts: *internal-hosts
+    networks:
+      internal:
+
+  claude-code:
+    <<: *hardened
+    build:
+      context: ./
+      dockerfile: docker/claude-code.Dockerfile
+      args:
+        NODE_VERSION: 26
+        CLAUDE_CODE_VERSION: ${CLAUDE_CODE_VERSION:-latest}
+        APP_UID: ${APP_UID?}
+        APP_GID: ${APP_GID?}
+    image: local/claude-code:${CLAUDE_CODE_VERSION:-latest}
+    restart: "no"
+    stdin_open: true
+    tty: true
+    # Note:  Claude Code authenticates by itself
+    # (claude.ai subscription OAuth); the stack injects no API keys.
+    environment:
+      <<: [*ca-environment, *secrets-environment, *git-environment]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m
+    mem_limit: 1g
+    cpus: 1
+    volumes:
+      - *ca-certs
+      - claude-home:/home/user
       - pi-workspace:/workspace
     working_dir: /workspace
     extra_hosts: *internal-hosts

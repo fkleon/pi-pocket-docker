@@ -2,6 +2,11 @@ name: pi-pocket
 
 # Docker stack: uses transparent DNS interception (172.28.0.2:53 -> :80/:443).
 #
+# Harness profiles (choose one per deployment): `pocket` (Pi Pocket web UI),
+# `agent` (Pi Agent TUI), `claude` (Claude Code). `pocket` and `agent` can be
+# combined for the full stack. A harness must be selected explicitly; with no
+# harness profile, only ca-init and gateway run.
+#
 # Rootless Podman sidecar for rootful Docker deployments (Docker only; do not
 # combine with `docker-compose.podman.yml`), allowing app and agent to run
 # `podman` / `docker` commands without mounting the host socket. It is gated
@@ -141,6 +146,8 @@ services:
     extends:
       file: docker-compose.base.yml
       service: chrome
+    profiles:
+      - pocket
     # Shares app's network namespace. Compose does not infer a dependency
     # from network_mode, so without this chrome can start before app and
     # fail to join its namespace.
@@ -158,6 +165,8 @@ services:
     extends:
       file: docker-compose.base.yml
       service: app
+    profiles:
+      - pocket
     # No dependency on chrome: chrome shares this service's network namespace,
     # so it depends on app, and app depends on chrome would be a cycle. Pi
     # Pocket connects to the browser when it needs it, not at startup.
@@ -169,6 +178,14 @@ services:
       service: agent
     profiles:
       - agent
+
+  claude-code:
+    <<: [*internal, *podman]
+    extends:
+      file: docker-compose.base.yml
+      service: claude-code
+    profiles:
+      - claude
 
   podman:
     profiles:
@@ -250,6 +267,8 @@ services:
     extends:
       file: docker-compose.base.yml
       service: ingress
+    profiles:
+      - pocket
     depends_on:
       - app
 
@@ -260,6 +279,7 @@ volumes:
   pi-home:
   pi-pocket-data:
   pi-data:
+  claude-home:
   pi-workspace:
     driver: local
     driver_opts:

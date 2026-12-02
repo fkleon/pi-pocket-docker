@@ -1,6 +1,6 @@
 # Pi Pocket Docker
 
-Docker (rootful) and Podman (rootless) deployment for Pi Pocket and Pi Agent.
+Docker (rootful) and Podman (rootless) deployment for Pi Pocket, Pi Agent, and Claude Code.
 
 ## Requirements
 
@@ -42,25 +42,49 @@ See [docker/README.md](docker/README.md) for network layout, allowlist configura
    docker compose up -d --build
    ```
 
-## Interfaces
+## Harness configurations
 
-This tool comes with two primary interfaces:
+The sandbox offers multiple harness configurations and tools that can be
+combined, selected with Compose profiles in `.env` (`COMPOSE_PROFILES`)
+or the `--profile` flag:
 
-* A web-based interface based on [Pi Pocket](https://github.com/TannerMidd/pi-pocket).
+| Name                 | Default | Profile  | What runs   | Interface |
+| -------------------- | ------- | -------- | ----------- | --------- |
+| **Mouse fender**     | Yes     | `pocket` | Pi Pocket   | web UI    |
+| **CLI ninja**        | No      | `agent`  | Pi Agent    | TUI       |
+| **Just get it done** | No      | `claude` | Claude Code | TUI       |
 
-  To access the web interface, open the sign-in link from the logs:
+The following development tools are available:
+
+| Name           | Default | Profile  | What runs               |
+| -------------- | ------- | -------- | ----------------------- |
+| **Containers** | Yes     | `podman` | Rootless Podman sidecar |
+
+
+* Pi Pocket (web UI): open the sign-in link from the logs:
 
   ```sh
+  docker compose up -d --build
   docker compose logs -f app
   ```
 
-* A TUI-based interface based on [Pi Agent](https://github.com/earendil-works/pi).
-
-  To access the CLI interface, start an agent session:
+* Pi Agent (TUI):
 
   ```sh
   docker compose run --rm agent
   ```
+
+* Claude Code (TUI): authenticate on first run; the CLI handles claude.ai subscription
+  OAuth itself, so no Anthropic API keys are injected into the sandbox. Credentials
+  persist in the `claude-home` volume.
+
+  ```sh
+  docker compose run --rm claude-code
+  ```
+
+All harnesses run in the same isolated sandbox (egress only through the `gateway` allowlist),
+share the `pi-workspace` volume as `/workspace`, and can all use nested containers via the
+`podman` profile (Docker deployment only).
 
 ## Alternative deployment options
 
@@ -69,10 +93,10 @@ This tool comes with two primary interfaces:
    Use the `docker-compose.yml` file:
 
    ```sh
-   docker compose up --build
+   docker compose up -d --build
    ```
 
-   In the Docker deployment, `app` and `agent` can run nested containers
+   In the Docker deployment, any harness can run nested containers
    on via an unprivileged Podman sidecar. The repository's `.env` enables the
    `podman` profile by default. You need to explicitly disable this if not
    needed.
@@ -82,7 +106,7 @@ This tool comes with two primary interfaces:
    Use the `docker-compose.podman.yml` file:
 
    ```sh
-   docker compose -f docker-compose.podman.yml up --build
+   docker compose -f docker-compose.podman.yml up -d --build
    ```
 
    In the Podman deployment, nested containers are not available.
