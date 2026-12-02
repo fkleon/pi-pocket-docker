@@ -169,6 +169,8 @@ services:
       target: pi-pocket
       args:
         NODE_VERSION: 26
+        PI_VERSION: ${PI_AGENT_VERSION?}
+        PI_CHECKSUM: ${PI_AGENT_CHECKSUM}
         APP_UID: ${APP_UID?}
         APP_GID: ${APP_GID?}
     image: local/pi-pocket:${PI_POCKET_VERSION:-latest}
