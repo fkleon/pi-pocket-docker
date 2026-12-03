@@ -96,6 +96,21 @@ transforms:
               paths: ["/v1/*"]
               require_tls: true
 
+        # Radius API
+        - source:
+            type: env
+            var: RADIUS_API_KEY
+          replace:
+            proxy_value: proxy-radius-token
+            match_headers: [Authorization]
+            require: true
+          rules:
+            - host: radius.pi.dev
+              paths: ["/v1/*"]
+              require_tls: true
+            - host: radius.earendil.com
+              require_tls: true
+
         - source:
             type: env
             var: GITHUB_RO_KEY

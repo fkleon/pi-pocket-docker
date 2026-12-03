@@ -3,6 +3,7 @@
 
 x-secrets-environment: &secrets-environment
   TYPESAFE_API_KEY: proxy-typesafe-token
+  RADIUS_API_KEY: proxy-radius-token
 
 x-git-environment: &git-environment
   GIT_AUTHOR_NAME: ${GIT_NAME?}
