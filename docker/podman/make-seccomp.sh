@@ -2,6 +2,10 @@
 # Build ./seccomp.json: Docker's default seccomp profile plus the syscalls that rootless Podman
 # needs to create nested user namespaces and mount inside them. Requires curl and jq.
 #
+# clone3, setdomainname and the fsopen/fsconfig/fsmount/fspick mount API are not added: nested
+# runs, builds and bind mounts work without them (glibc falls back to clone when clone3 returns
+# ENOSYS, and crun uses open_tree/move_mount/mount_setattr for its mounts).
+#
 # Usage: ./docker/podman/make-seccomp.sh
 set -eu
 
@@ -20,16 +24,10 @@ curl -fsSL "$URL" | jq '
       "pivot_root",
       "chroot",
       "clone",
-      "clone3",
       "sethostname",
-      "setdomainname",
       "open_tree",
       "move_mount",
-      "mount_setattr",
-      "fsopen",
-      "fsconfig",
-      "fsmount",
-      "fspick"
+      "mount_setattr"
     ],
     "action": "SCMP_ACT_ALLOW"
   }]

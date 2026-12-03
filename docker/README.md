@@ -439,16 +439,19 @@ nesting. Override `PODMAN_SECCOMP` if needed, or refresh the file with:
 ./docker/podman/make-seccomp.sh
 ```
 
-Compared with Docker's default seccomp profile, `docker/podman/seccomp.json` adds one `SCMP_ACT_ALLOW` rule for 17
+Compared with Docker's default seccomp profile, `docker/podman/seccomp.json` adds one `SCMP_ACT_ALLOW` rule for 11
 syscalls:
 
-- **User namespaces and rootfs switching:** `unshare`, `setns`, `clone`, `clone3`, `chroot`, `pivot_root`
-- **Mounting inside the child namespace:** `mount`, `umount2`, `open_tree`, `move_mount`, `mount_setattr`, `fsopen`,
-  `fsconfig`, `fsmount`, `fspick`
-- **Inner container hostname/domain (`crun`):** `sethostname`, `setdomainname`
+- **User namespaces and rootfs switching:** `unshare`, `setns`, `clone`, `chroot`, `pivot_root`
+- **Mounting inside the child namespace:** `mount`, `umount2`, `open_tree`, `move_mount`, `mount_setattr`
+- **Inner container hostname (`crun`):** `sethostname`
+
+`clone3`, `setdomainname` and the `fsopen`/`fsconfig`/`fsmount`/`fspick` mount API are not needed: nested runs,
+`podman build` and bind mounts work without them. Docker's default profile returns `ENOSYS` for `clone3`, so glibc
+falls back to `clone`.
 
 Everything else blocked by Docker's default profile (`bpf`, `kexec_load`, `perf_event_open`, `keyctl`, module loading,
-reboot, etc.) stays blocked on the sidecar—unlike `seccomp=unconfined`. Allowing `unshare`/`clone`/`clone3` does
+reboot, etc.) stays blocked on the sidecar—unlike `seccomp=unconfined`. Allowing `unshare`/`clone` does
 expose kernel user-namespace attack surface on the sidecar, and anyone with access to `podman.sock` controls flags
 (including `--security-opt`) for inner containers, though inner containers remain unprivileged relative to the host.
 
