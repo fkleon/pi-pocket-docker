@@ -45,4 +45,4 @@ ENV HOME=/home/user \
 COPY --chown=user:user ./docker/pi/agent/AGENTS.md /home/user/.claude/CLAUDE.md
 
 WORKDIR /workspace
-ENTRYPOINT ["claude"]
+ENTRYPOINT ["claude", "--dangerously-skip-permissions"]
