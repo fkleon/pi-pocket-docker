@@ -1,0 +1,19 @@
+# Native SmolVM nested Docker daemon.
+# /var/lib/docker and /var/lib/containerd are guest ext4 disk volumes,
+# so overlay2 / containerd overlayfs works without host-share issues.
+image = "docker:dind"
+cpus = 2
+memory = 1024
+storage = 20
+net = true
+docker_socket = true
+volumes = ["/var/lib/docker", "/var/lib/containerd"]
+
+[network]
+block_private = true
+allow_hosts = [
+  "registry-1.docker.io",
+  "auth.docker.io",
+  "production.cloudflare.docker.com",
+  "production.cloudfront.docker.com",
+]

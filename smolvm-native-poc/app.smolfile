@@ -1,0 +1,53 @@
+# Pi Pocket + headless Chromium in one VM with native SmolVM egress & credential binding.
+cpus = 2
+memory = 3072
+storage = 8
+net = true
+ports = ["8787:8787"]
+workdir = "/workspace"
+
+env = [
+  "PI_POCKET_GUARD=off",
+  "PI_POCKET_PORT=8787",
+  "PI_POCKET_DIR=/home/user/.pi-pocket",
+  "PI_CODING_AGENT_DIR=/home/user/.pi/agent",
+]
+
+[network]
+block_private = true
+# If git.home.leonhardt.co.nz resolves to a LAN address, add allow_private = ["<cidr>"].
+allow_hosts = [
+  "radius.earendil.com",
+  "radius.pi.dev",
+  "pi.dev",
+  "api.individual.githubcopilot.com",
+  "api.githubcopilot.com",
+  "api.typesafe.ai",
+  "github.com",
+  "github.githubassets.com",
+  "raw.githubusercontent.com",
+  "api.github.com",
+  "git.home.leonhardt.co.nz",
+  "registry.npmjs.org",
+  "pypi.org",
+  "files.pythonhosted.org",
+  "proxy.golang.org",
+  "storage.googleapis.com",
+]
+
+[[network.credentials]]
+name = "typesafe"
+environment_variable = "TYPESAFE_API_KEY"
+allowed_hosts = ["api.typesafe.ai"]
+
+[[network.credentials]]
+name = "github"
+environment_variable = "GITHUB_AUTH"
+allowed_hosts = ["github.com"]
+set_header = "authorization"
+
+[[network.credentials]]
+name = "gogs"
+environment_variable = "GOGS_AUTH"
+allowed_hosts = ["git.home.leonhardt.co.nz"]
+set_header = "authorization"
