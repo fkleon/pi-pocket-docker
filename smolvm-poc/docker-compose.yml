@@ -1,0 +1,115 @@
+# SmolVM Docker Engine overlay for the Pi Pocket stack.
+# Use this with ../docker-compose.podman.yml as the base file.
+name: pi-pocket-smolvm-poc
+
+networks:
+  # SmolVM Engine implements bridge networks, not macvlan.
+  internal:
+    driver: bridge
+    internal: true
+    enable_ipv6: false
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+
+services:
+  # Replace the base file's local-volume driver_opts mount with an actual host
+  # bind. SmolVM Engine currently treats local named volumes as engine storage.
+  gateway:
+    # The base Compose sysctl is not implemented by SmolVM Engine. The gateway
+    # runs as uid 10003, so use high ports instead of binding 53/80/443. This
+    # PoC uses the explicit :8888 proxy, not Iron Proxy DNS interception.
+    environment:
+      IRON_DNS_ENABLED: "false"
+      IRON_PROXY_HTTP_LISTEN: "172.28.0.2:8080"
+      IRON_PROXY_HTTPS_LISTEN: "172.28.0.2:8443"
+      IRON_PROXY_TUNNEL_LISTEN: "172.28.0.2:8888"
+
+  app:
+    volumes:
+      - type: bind
+        source: ${PI_WORKSPACE_DIR:-./workspace}
+        target: /workspace
+
+  chrome:
+    volumes:
+      - type: bind
+        source: ${PI_WORKSPACE_DIR:-./workspace}
+        target: /workspace
+        read_only: true
+
+  agent:
+    volumes:
+      - type: bind
+        source: ${PI_WORKSPACE_DIR:-./workspace}
+        target: /workspace
+
+  # This Docker daemon runs inside its own SmolVM workload machine. Do not mount
+  # /var/run/docker.sock here: that is the OUTER SmolVM Engine socket.
+  dind:
+    image: docker:dind
+    hostname: dind
+    profiles: [dind-poc]
+    # Conventional DIND setting. The SmolVM Engine does not map Docker's
+    # privileged flag; its guest OCI profile is VM-grade by default.
+    privileged: true
+    restart: unless-stopped
+    environment:
+      DOCKER_TLS_CERTDIR: /certs
+      DOCKER_TLS_SAN: DNS:dind
+    volumes:
+      # DIND's overlay2/containerd data placement is a PoC gate; see README.
+      #- dind-data:/var/lib/docker
+      #- dind-containerd:/var/lib/containerd
+      - dind-certs:/certs
+    networks:
+      internal:
+        ipv4_address: 172.28.0.40
+    depends_on:
+      gateway:
+        condition: service_healthy
+    mem_limit: 1g
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD-SHELL", "docker info >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 45s
+
+  # A separate SmolVM machine that tests the nested daemon over the internal
+  # switch. It deliberately does not use network_mode: service:app; that path
+  # made SmolVM prepare this image inside the app VM and failed on a missing
+  # guest layer in the current PoC.
+  docker-client:
+    image: docker:cli
+    profiles: [dind-poc]
+    depends_on:
+      dind:
+        condition: service_healthy
+    networks:
+      internal:
+        ipv4_address: 172.28.0.41
+    environment:
+      DOCKER_HOST: tcp://dind:2376
+      DOCKER_TLS_VERIFY: "1"
+      DOCKER_CERT_PATH: /certs/client
+      NO_PROXY: "localhost,127.0.0.1,dind,172.28.0.40,gateway,app,chrome,ingress,agent"
+    extra_hosts:
+      - "dind:172.28.0.40"
+      - "gateway:172.28.0.2"
+    # The client certificate can control the nested daemon. This is test-only.
+    volumes:
+      - dind-certs:/certs:ro
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        docker version
+        docker info
+        docker run --rm alpine:latest sh -c 'echo nested-docker-ok'
+    restart: "no"
+
+volumes:
+  dind-data:
+  dind-containerd:
+  dind-certs:
