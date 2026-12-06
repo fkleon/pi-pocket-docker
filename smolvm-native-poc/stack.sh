@@ -31,6 +31,8 @@ source_env() {
 # Read credential values from ../proxy-secrets.json into host env vars for
 # SmolVM's credential interceptor (values stay on the host, never in the VM).
 load_host_credentials() {
+  source .env
+  return
   local secrets_file="$ROOT_DIR/proxy-secrets.json"
   [[ -f "$secrets_file" ]] || return 0
   eval "$(
@@ -156,7 +158,7 @@ cmd_agent() {
     extra_sock=(--mount-socket "$dind_sock:/run/docker.sock")
   fi
 
-  smolvm machine run -it --rm \
+  smolvm machine run -it \
     -s "$POC_DIR/agent.smolfile" \
     --image "$IMG_DIR/agent.tar" \
     -v "$STATE_DIR/pi-home:/home/user" \
@@ -182,7 +184,7 @@ cmd_dind_test() {
     test_cmd='podman --remote info && podman --remote run --rm docker.io/library/alpine:latest echo nested-podman-ok'
   fi
 
-  smolvm machine run --rm \
+  smolvm machine run \
     -s "$POC_DIR/agent.smolfile" \
     --image "$IMG_DIR/agent.tar" \
     --mount-socket "$dind_sock:/run/docker.sock" \
