@@ -8,9 +8,11 @@ RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends podman && \
     rm -rf /var/lib/apt/lists/* && \
     mkdir -p /opt/pi-defaults && \
-    cp -a /home/user/.pi /opt/pi-defaults/pi
+    cp -a /home/user/.pi /opt/pi-defaults/pi && \
+    printf '#!/bin/sh\nset -e\nmkdir -p /home/user/.pi/agent\ncp -rn /opt/pi-defaults/pi/. /home/user/.pi/\nexec /usr/bin/pi "$@"\n' > /usr/local/bin/pi-entrypoint.sh && \
+    chmod +x /usr/local/bin/pi-entrypoint.sh
 
 USER user:user
 WORKDIR /workspace
 
-ENTRYPOINT ["/usr/bin/pi"]
+ENTRYPOINT ["/usr/local/bin/pi-entrypoint.sh"]

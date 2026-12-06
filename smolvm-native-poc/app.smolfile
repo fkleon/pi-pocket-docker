@@ -6,10 +6,6 @@ net = true
 ports = ["8787:8787"]
 workdir = "/workspace"
 
-init = [
-  "mkdir -p /home/user/.pi/agent /home/user/.pi-pocket && cp -rn /opt/pi-defaults/pi/. /home/user/.pi/ && cp -rn /opt/pi-defaults/pi-pocket/. /home/user/.pi-pocket/ && chown -R user:user /home/user/.pi /home/user/.pi-pocket",
-]
-
 env = [
   "PI_POCKET_GUARD=off",
   "PI_POCKET_PORT=8787",

@@ -6,10 +6,6 @@ storage = 4
 net = true
 workdir = "/workspace"
 
-init = [
-  "mkdir -p /home/user/.pi/agent && cp -rn /opt/pi-defaults/pi/. /home/user/.pi/ && chown -R user:user /home/user/.pi",
-]
-
 env = [
   "PI_CODING_AGENT_DIR=/home/user/.pi/agent",
   "DOCKER_HOST=unix:///run/docker.sock",

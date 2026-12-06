@@ -7,10 +7,12 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/* && \
     mkdir -p /opt/pi-defaults && \
     cp -a /home/user/.pi /opt/pi-defaults/pi && \
-    cp -a /home/user/.pi-pocket /opt/pi-defaults/pi-pocket
+    cp -a /home/user/.pi-pocket /opt/pi-defaults/pi-pocket && \
+    printf '#!/bin/sh\nset -e\nmkdir -p /home/user/.pi/agent /home/user/.pi-pocket\ncp -rn /opt/pi-defaults/pi/. /home/user/.pi/\ncp -rn /opt/pi-defaults/pi-pocket/. /home/user/.pi-pocket/\nexec node /app/bin/pi-pocket.js "$@"\n' > /usr/local/bin/pi-entrypoint.sh && \
+    chmod +x /usr/local/bin/pi-entrypoint.sh
 
 USER user:user
 WORKDIR /workspace
 
-ENTRYPOINT ["node", "/app/bin/pi-pocket.js"]
+ENTRYPOINT ["/usr/local/bin/pi-entrypoint.sh"]
 CMD ["--access", "lan", "--cwd", "/workspace"]
