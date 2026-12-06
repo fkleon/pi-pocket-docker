@@ -15,8 +15,9 @@ export SMOLVM_LANDLOCK="${SMOLVM_LANDLOCK:-enforce}"
 export SMOLVM_EGRESS_FLOOR="${SMOLVM_EGRESS_FLOOR:-strict}"
 
 PREFIX="${SMOLVM_STACK_PREFIX:-pi-native}"
+CONTAINER_RUNTIME="${CONTAINER_RUNTIME:-dind}" # dind | podman
 APP_VM="${PREFIX}-app"
-DIND_VM="${PREFIX}-dind"
+DIND_VM="${PREFIX}-${CONTAINER_RUNTIME}"
 
 source_env() {
   if [[ -f "$ROOT_DIR/.env" ]]; then
@@ -72,13 +73,19 @@ build_images() {
     --build-arg "CHECKSUM=${agent_sum}" \
     -f "$ROOT_DIR/docker/agent.Dockerfile" "$ROOT_DIR/docker"
 
-  echo "==> Building SmolVM-adapted images (chromium / docker-cli)..."
+  echo "==> Building SmolVM-adapted images (chromium / docker-cli + podman)..."
   docker build -t local/pi-native-app:latest --build-arg "PI_POCKET_VERSION=${pocket_ver}" -f "$POC_DIR/app.Dockerfile" "$POC_DIR"
   docker build -t local/pi-native-agent:latest --build-arg "PI_AGENT_VERSION=${agent_ver}" -f "$POC_DIR/agent.Dockerfile" "$POC_DIR"
+  if [[ "$CONTAINER_RUNTIME" == "podman" ]]; then
+    docker build -t local/pi-native-podman:latest -f "$POC_DIR/podman.Dockerfile" "$POC_DIR"
+  fi
 
   echo "==> Exporting OCI archives for smolvm..."
   docker save local/pi-native-app:latest -o "$IMG_DIR/app.tar"
   docker save local/pi-native-agent:latest -o "$IMG_DIR/agent.tar"
+  if [[ "$CONTAINER_RUNTIME" == "podman" ]]; then
+    docker save local/pi-native-podman:latest -o "$IMG_DIR/podman.tar"
+  fi
 }
 
 vm_exists() {
@@ -100,7 +107,12 @@ cmd_up() {
   fi
 
   if ! vm_exists "$DIND_VM"; then
-    smolvm machine create --name "$DIND_VM" -s "$POC_DIR/dind.smolfile"
+    if [[ "$CONTAINER_RUNTIME" == "podman" ]]; then
+      [[ -f "$IMG_DIR/podman.tar" ]] || { echo "Missing $IMG_DIR/podman.tar. Run: CONTAINER_RUNTIME=podman $0 build" >&2; exit 1; }
+      smolvm machine create --name "$DIND_VM" -s "$POC_DIR/podman.smolfile" --image "$IMG_DIR/podman.tar"
+    else
+      smolvm machine create --name "$DIND_VM" -s "$POC_DIR/dind.smolfile"
+    fi
   fi
   smolvm machine start --name "$DIND_VM"
 
@@ -165,11 +177,16 @@ cmd_dind_test() {
   dind_sock="$(dind_sock_path)"
   [[ -S "$dind_sock" ]] || { echo "DIND socket not found at $dind_sock. Run: $0 up" >&2; exit 1; }
 
+  local test_cmd='docker info && docker run --rm alpine:latest echo nested-docker-ok'
+  if [[ "$CONTAINER_RUNTIME" == "podman" ]]; then
+    test_cmd='podman --remote info && podman --remote run --rm docker.io/library/alpine:latest echo nested-podman-ok'
+  fi
+
   smolvm machine run --rm \
     -s "$POC_DIR/agent.smolfile" \
     --image "$IMG_DIR/agent.tar" \
     --mount-socket "$dind_sock:/run/docker.sock" \
-    -- /bin/sh -c 'docker info && docker run --rm alpine:latest echo nested-docker-ok'
+    -- /bin/sh -c "$test_cmd"
 }
 
 cmd_down() {

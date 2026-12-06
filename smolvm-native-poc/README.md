@@ -83,6 +83,18 @@ cd /workspace/pi-pocket-docker/smolvm-native-poc
 ./stack.sh down
 ```
 
+### Rootful Podman alternative (drop-in for `dind`)
+
+To run rootful Podman inside the sidecar VM instead of `docker:dind`, set `CONTAINER_RUNTIME=podman`:
+
+```sh
+CONTAINER_RUNTIME=podman ./stack.sh build
+CONTAINER_RUNTIME=podman ./stack.sh up
+CONTAINER_RUNTIME=podman ./stack.sh dind-test
+```
+
+`podman.smolfile` keeps the exact same boundary (`docker_socket = true`, guest ext4 `volumes = ["/var/lib/containers"]`, `block_private = true`, `allow_hosts = [...]`), serving `podman system service --time=0 unix:///var/run/docker.sock`. Both `docker` (`DOCKER_HOST=unix:///run/docker.sock`) and `podman --remote` (`CONTAINER_HOST=unix:///run/docker.sock`) can talk to the mounted socket.
+
 Open `http://127.0.0.1:8787` on the host for Pi Pocket (check
 `smolvm machine logs --name pi-native-app` for the owner sign-in link).
 

@@ -4,6 +4,9 @@ FROM local/pi-agent:${PI_AGENT_VERSION}
 
 USER root
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends podman && \
+    rm -rf /var/lib/apt/lists/*
 
 USER user:user
 WORKDIR /workspace

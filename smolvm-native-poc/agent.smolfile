@@ -9,6 +9,7 @@ workdir = "/workspace"
 env = [
   "PI_CODING_AGENT_DIR=/home/user/.pi/agent",
   "DOCKER_HOST=unix:///run/docker.sock",
+  "CONTAINER_HOST=unix:///run/docker.sock",
 ]
 
 [network]

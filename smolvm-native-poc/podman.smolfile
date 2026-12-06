@@ -1,0 +1,19 @@
+# Native SmolVM rootful Podman sidecar (drop-in replacement for dind.smolfile).
+# /var/lib/containers is a guest ext4 disk volume so overlayfs works natively.
+# `docker_socket = true` bridges /var/run/docker.sock to the host over vsock.
+cpus = 2
+memory = 1024
+storage = 20
+net = true
+docker_socket = true
+volumes = ["/var/lib/containers"]
+
+[network]
+block_private = true
+allow_hosts = [
+  "registry-1.docker.io",
+  "auth.docker.io",
+  "production.cloudflare.docker.com",
+  "production.cloudfront.docker.com",
+  "quay.io",
+]
