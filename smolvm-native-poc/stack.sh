@@ -6,7 +6,7 @@ set -euo pipefail
 
 POC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$POC_DIR/.." && pwd)"
-STATE_DIR="$POC_DIR/state"
+STATE_DIR="${SMOLVM_NATIVE_STATE_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/pi-pocket-smolvm}"
 IMG_DIR="$STATE_DIR/images"
 
 # Enforce VMM seccomp, Landlock, and strict egress floor on Linux hosts.

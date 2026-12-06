@@ -6,7 +6,9 @@ USER root
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends podman && \
-    rm -rf /var/lib/apt/lists/*
+    rm -rf /var/lib/apt/lists/* && \
+    mkdir -p /opt/pi-defaults && \
+    cp -a /home/user/.pi /opt/pi-defaults/pi
 
 USER user:user
 WORKDIR /workspace
