@@ -15,6 +15,9 @@ env = [
 [network]
 block_private = true
 # If git.home.leonhardt.co.nz resolves to a LAN address, add allow_private = ["<cidr>"].
+allow_private = [
+  "192.168.1.10/32",
+]
 allow_hosts = [
   "radius.earendil.com",
   "radius.pi.dev",

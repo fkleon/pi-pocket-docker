@@ -28,58 +28,48 @@ source_env() {
   fi
 }
 
-# Read credential values from ../proxy-secrets.json into host env vars for
+# Read credential values from .env into host env vars for
 # SmolVM's credential interceptor (values stay on the host, never in the VM).
 load_host_credentials() {
+  set -a
   source .env
-  return
-  local secrets_file="$ROOT_DIR/proxy-secrets.json"
-  [[ -f "$secrets_file" ]] || return 0
-  eval "$(
-    node -e '
-      const fs = require("node:fs");
-      const s = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-      const sh = (k, v) => v ? `export ${k}=${JSON.stringify(v)}` : "";
-      const out = [];
-      if (!process.env.TYPESAFE_API_KEY && s.TYPESAFE_API_KEY)
-        out.push(sh("TYPESAFE_API_KEY", s.TYPESAFE_API_KEY));
-      if (!process.env.GITHUB_AUTH && s.GITHUB_RO_KEY)
-        out.push(sh("GITHUB_AUTH", "Basic " + Buffer.from("x-access-token:" + s.GITHUB_RO_KEY).toString("base64")));
-      if (!process.env.GOGS_AUTH && s.GOGS_RW_KEY)
-        out.push(sh("GOGS_AUTH", "Basic " + Buffer.from("pi-agent:" + s.GOGS_RW_KEY).toString("base64")));
-      console.log(out.join("\n"));
-    ' "$secrets_file"
-  )"
+  set +a
 }
 
 prepare_dirs() {
   mkdir -p \
     "$IMG_DIR" \
-    "$STATE_DIR/pi-home" \
     "$STATE_DIR/pi-data" \
     "$STATE_DIR/pi-pocket-data"
 }
 
 build_images() {
   source_env
-  prepare_dirs
 
   local pocket_ver="${PI_POCKET_VERSION:-0.31.2}"
   local agent_ver="${PI_AGENT_VERSION:-1.7.0}"
   local agent_sum="${PI_AGENT_CHECKSUM:-sha256:42f7ed67e83f727fe51dd2746d50dc45c7d1784159a9518296a282402ac68f4a}"
 
   echo "==> Building base Pi Pocket & Pi Agent images..."
-  docker build -t "local/pi-pocket:${pocket_ver}" -f "$ROOT_DIR/docker/app.Dockerfile" "$ROOT_DIR"
-  docker build -t "local/pi-agent:${agent_ver}" \
-    --build-arg "VERSION=${agent_ver}" \
-    --build-arg "CHECKSUM=${agent_sum}" \
-    -f "$ROOT_DIR/docker/agent.Dockerfile" "$ROOT_DIR/docker"
+  docker build -t "local/pi-agent:${agent_ver}" --target pi-agent \
+    --build-arg "PI_VERSION=${agent_ver}" \
+    --build-arg "PI_CHECKSUM=${agent_sum}" \
+    -f "$ROOT_DIR/docker/app.Dockerfile" "$ROOT_DIR"
+  docker build -t "local/pi-pocket:${pocket_ver}" --target pi-pocket \
+    --build-arg "PI_VERSION=${agent_ver}" \
+    --build-arg "PI_CHECKSUM=${agent_sum}" \
+    -f "$ROOT_DIR/docker/app.Dockerfile" "$ROOT_DIR"
 
   echo "==> Building SmolVM-adapted images (chromium / docker-cli + podman)..."
-  docker build -t local/pi-native-app:latest --build-arg "PI_POCKET_VERSION=${pocket_ver}" -f "$POC_DIR/app.Dockerfile" "$POC_DIR"
-  docker build -t local/pi-native-agent:latest --build-arg "PI_AGENT_VERSION=${agent_ver}" -f "$POC_DIR/agent.Dockerfile" "$POC_DIR"
+  docker build -t local/pi-native-app:latest \
+    --build-arg "PI_POCKET_VERSION=${pocket_ver}" \
+    -f "$POC_DIR/app.Dockerfile" "$POC_DIR"
+  docker build -t local/pi-native-agent:latest \
+    --build-arg "PI_AGENT_VERSION=${agent_ver}" \
+    -f "$POC_DIR/agent.Dockerfile" "$POC_DIR"
   if [[ "$CONTAINER_RUNTIME" == "podman" ]]; then
-    docker build -t local/pi-native-podman:latest -f "$POC_DIR/podman.Dockerfile" "$POC_DIR"
+    docker build -t local/pi-native-podman:latest \
+      -f "$POC_DIR/podman.Dockerfile" "$POC_DIR"
   fi
 
   echo "==> Exporting OCI archives for smolvm..."
@@ -101,7 +91,6 @@ dind_sock_path() {
 }
 
 cmd_up() {
-  prepare_dirs
   load_host_credentials
   if [[ ! -f "$IMG_DIR/app.tar" ]]; then
     echo "Missing $IMG_DIR/app.tar. Run: $0 build" >&2
@@ -130,7 +119,6 @@ cmd_up() {
     smolvm machine create --name "$APP_VM" \
       -s "$POC_DIR/app.smolfile" \
       --image "$IMG_DIR/app.tar" \
-      -v "$STATE_DIR/pi-home:/home/user" \
       -v "$STATE_DIR/pi-data:/home/user/.pi" \
       -v "$STATE_DIR/pi-pocket-data:/home/user/.pi-pocket" \
       -v "${PI_WORKSPACE_DIR:-$ROOT_DIR/workspace}:/workspace"
@@ -144,7 +132,6 @@ cmd_up() {
 }
 
 cmd_agent() {
-  prepare_dirs
   load_host_credentials
   if [[ ! -f "$IMG_DIR/agent.tar" ]]; then
     echo "Missing $IMG_DIR/agent.tar. Run: $0 build" >&2
@@ -158,18 +145,17 @@ cmd_agent() {
     extra_sock=(--mount-socket "$dind_sock:/run/docker.sock")
   fi
 
+  set -x
   smolvm machine run -it \
     -s "$POC_DIR/agent.smolfile" \
     --image "$IMG_DIR/agent.tar" \
-    -v "$STATE_DIR/pi-home:/home/user" \
     -v "$STATE_DIR/pi-data:/home/user/.pi" \
-    -v "${PI_WORKSPACE_DIR:-$ROOT_DIR/workspace}:/workspace" \
+    -v "${PI_WORKSPACE_DIR:-$ROOT_DIR/workspace}:/workspace:ro" \
     "${extra_sock[@]}" \
     -- "$@"
 }
 
 cmd_dind_test() {
-  prepare_dirs
   load_host_credentials
   if [[ ! -f "$IMG_DIR/agent.tar" ]]; then
     echo "Missing $IMG_DIR/agent.tar. Run: $0 build" >&2
