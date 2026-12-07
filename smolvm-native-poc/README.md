@@ -83,6 +83,25 @@ cd /workspace/pi-pocket-docker/smolvm-native-poc
 ./stack.sh down
 ```
 
+### Go SDK comparison
+
+`go-orchestrator/` reimplements the image build and machine lifecycle in Go.
+It uses the embedded Go SDK from the local `/workspace/smol` checkout. It is
+intentionally not feature-equivalent to `stack.sh`:
+
+- The SDK cannot bridge the DIND socket into a separate agent VM. Its
+  `dind-test` runs Docker inside the DIND VM instead.
+- The SDK sets `block_private`, `allow_private`, and credential `set_header`.
+  The Go SDK project uses those fields, but it cannot attach an interactive
+  TTY or bridge the DIND socket into an agent VM. Use `stack.sh` for those
+  features.
+- The SDK cannot attach an interactive TTY. Use `stack.sh agent` for
+  interactive Pi Agent sessions.
+
+See [`go-orchestrator/README.md`](go-orchestrator/README.md) for setup and
+commands. The Go project uses the new SDK `DiskVolumes` field, so it needs the
+local SDK feature branch until that change is released.
+
 ### Rootful Podman alternative (drop-in for `dind`)
 
 To run rootful Podman inside the sidecar VM instead of `docker:dind`, set `CONTAINER_RUNTIME=podman`:
