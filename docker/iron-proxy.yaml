@@ -93,7 +93,6 @@ transforms:
           rules: &radius-rules
             - host: "radius.pi.dev"
               paths: ["/mcp", "/mcp/*"]
-              require_tls: true
 
   - name: secrets
     config:
