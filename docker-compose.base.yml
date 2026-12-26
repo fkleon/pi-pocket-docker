@@ -48,7 +48,7 @@ x-hardened: &hardened
   cap_drop: [ALL]
   security_opt:
     - no-new-privileges=true
-  pids_limit: 256
+  pids_limit: 2048
   restart: unless-stopped
   logging: *default-logging
 
