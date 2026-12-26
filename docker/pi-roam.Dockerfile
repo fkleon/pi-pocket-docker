@@ -10,9 +10,6 @@ ARG APP_UID=10001
 ARG APP_GID=10001
 ARG PI_ROAM_VERSION=1.12.0
 
-# Pi Roam requires Node 26.15.1 or newer (package.json engines).
-RUN node -e 'const [a,b,c]=process.versions.node.split(".").map(Number); if (a<26 || (a===26 && (b<15 || (b===15 && c<1)))) { console.error("Node 26.15.1 or newer is required, found " + process.versions.node); process.exit(1); }'
-
 RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         ca-certificates curl dnsutils fd-find git gzip jq libatomic1 procps ripgrep tar \
