@@ -122,9 +122,7 @@ transforms:
             formatter: "Bearer {{ .Value }}"
           rules:
             - host: radius.pi.dev
-              paths: ["/v1/*"]
-              require_tls: true
-            - host: radius.earendil.com
+              paths: ["/v1/*", "/mcp"]
               require_tls: true
 
         - source:
