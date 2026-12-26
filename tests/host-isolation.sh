@@ -35,6 +35,7 @@ const STACK_IPS = new Set([
   GATEWAY_IP,    // gateway
   APP_IP,        // app (+ chrome, shared network namespace)
   '172.28.0.20', // ingress
+  '172.28.0.30', // roam
 ]);
 const allowBridgeGwRefused = process.env.COMPOSE_ENGINE === 'podman';
 

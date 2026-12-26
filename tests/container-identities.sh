@@ -34,10 +34,22 @@ compose exec -T gateway sh -eu -c 'test -r /run/iron-proxy/ca.key; test -n "${TY
 compose exec -T app sh -eu -c 'test ! -e /run/iron-proxy/ca.key; test -z "${TYPESAFE_API_KEY:-}"'
 compose exec -T chrome sh -eu -c 'test ! -e /run/iron-proxy/ca.key; test -z "${TYPESAFE_API_KEY:-}"; test -w "$HOME/.local/share/pki/nssdb"'
 
+# Test Pi Roam identity and isolation when the roam profile is running.
+if [ -n "$(compose --profile roam ps -q roam 2>/dev/null || true)" ]; then
+  compose exec -T roam sh -eu -c "$check_user"
+  roam_uid=$(compose exec -T roam id -u | tr -d '\r\n')
+  roam_gid=$(compose exec -T roam id -g | tr -d '\r\n')
+  [ "$app_uid:$app_gid" = "$roam_uid:$roam_gid" ]
+  compose exec -T roam sh -eu -c 'test ! -e /run/iron-proxy/ca.key; test -w /workspace; test -w "$HOME/.local/share/pi"'
+fi
+
 # Test shared workspace access and chrome read-only mount enforcement.
 name=.identity-test-$$
 trap 'compose exec -T app rm -rf "/workspace/$name" >/dev/null 2>&1 || :' EXIT HUP INT TERM
 compose exec -T app sh -eu -c 'mkdir "$1"; echo workspace-test > "$1/file"' sh "/workspace/$name"
 compose exec -T chrome sh -eu -c 'test -r "$1/file"; test ! -w "$1/file"' sh "/workspace/$name"
 compose --profile agent run --rm --no-deps --entrypoint /bin/sh agent -eu -c 'test -w "$1/file"' sh "/workspace/$name"
+if [ -n "$(compose --profile roam ps -q roam 2>/dev/null || true)" ]; then
+  compose exec -T roam sh -eu -c 'test -r "$1/file"; test -w "$1/file"' sh "/workspace/$name"
+fi
 echo 'Container identity and shared-volume tests passed.'

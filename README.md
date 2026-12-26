@@ -1,6 +1,6 @@
 # Pi Pocket Docker
 
-Docker (rootful) and Podman (rootless) deployment for Pi Pocket, Pi Agent, and Claude Code.
+Docker (rootful) and Podman (rootless) deployment for Pi Pocket, Pi Agent, Claude Code, and Pi Roam.
 
 ## Requirements
 
@@ -53,6 +53,7 @@ or the `--profile` flag:
 | **Mouse fender**     | Yes     | `pocket` | Pi Pocket   | web UI    |
 | **CLI ninja**        | No      | `agent`  | Pi Agent    | TUI       |
 | **Just get it done** | No      | `claude` | Claude Code | TUI       |
+| **Pi Roam**          | No      | `roam`   | Pi Roam     | web UI    |
 
 The following development tools are available:
 
@@ -80,6 +81,16 @@ The following development tools are available:
 
   ```sh
   docker compose run --rm claude-code
+  ```
+
+* Pi Roam (web UI): opt in with the `roam` profile. Put an external TLS proxy
+  in front of the published `:8799` ingress (or use Radius remote access),
+  set `PI_ROAM_PUBLIC_HOST` to the proxy host, and read the owner sign-in link
+  from the logs. State persists in the dedicated `roam-home` volume.
+
+  ```sh
+  docker compose --profile roam up -d --build
+  docker compose logs -f roam
   ```
 
 All harnesses run in the same isolated sandbox (egress only through the `gateway` allowlist),
