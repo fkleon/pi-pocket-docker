@@ -79,23 +79,6 @@ transforms:
         # - quay.io
         # - "*.quay.io"
 
-  # Radius MCP
-  - name: oauth_token
-    config:
-      tokens:
-        - grant: refresh_token
-          client_id:
-            type: env
-            var: RADIUS_OAUTH_CLIENT_ID # "pi-gateway"
-          refresh_token:
-            type: env
-            var: RADIUS_OAUTH_REFRESH_TOKEN # pigr_... token
-          token_endpoint: "https://radius.pi.dev/v1/oauth/token"
-          scopes: ["gateway", "offline_access"]
-          rules: &radius-rules
-            - host: "radius.pi.dev"
-              paths: ["/mcp", "/mcp/*"]
-
   - name: secrets
     config:
       secrets:
@@ -155,7 +138,9 @@ mcp:
     message: "blocked by iron-proxy policy"
   servers:
     - name: radius
-      rules: *radius-rules
+      rules:
+        - host: "radius.pi.dev"
+          paths: ["/mcp"]
       tools:
         - name: "find_operations"
         - name: "gateway_health_read"
