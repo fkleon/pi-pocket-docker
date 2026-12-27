@@ -1,0 +1,15 @@
+{
+  "kinds": {
+    "pi.sessions.defaults": {
+      "value": {
+        "location": {
+          "kind": "folder",
+          "location": {
+            "machine": { "thing": "pi.environments.this-device" },
+            "folder": "/workspace"
+          }
+        }
+      }
+    }
+  }
+}

@@ -35,8 +35,9 @@ RUN test "$APP_UID" -gt 0 && test "$APP_GID" -gt 0 && \
     chown -R user:user /home/user /workspace && \
     chmod 700 /home/user && chmod 755 /workspace
 
-COPY ./pi-roam/entrypoint.sh /usr/local/bin/pi-roam-entrypoint
-RUN chmod 755 /usr/local/bin/pi-roam-entrypoint
+COPY --chmod=0755 ./pi-roam/entrypoint.sh /usr/local/bin/pi-roam-entrypoint
+RUN mkdir /etc/pi
+COPY --chmod=0644 ./pi-roam/pi.json /etc/pi/pi.json
 
 USER user:user
 

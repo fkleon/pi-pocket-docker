@@ -296,6 +296,7 @@ services:
     pids_limit: 1024
     expose:
       - "8799"
+    working_dir: /workspace
     extra_hosts: *internal-hosts
     networks:
       internal:
