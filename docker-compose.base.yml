@@ -40,6 +40,7 @@ x-internal-hosts: &internal-hosts
   - "app:172.28.0.10"
   - "chrome:172.28.0.10"
   - "ingress:172.28.0.20"
+  - "roam:172.28.0.30"
 
 x-hardened: &hardened
   read_only: true
@@ -47,7 +48,7 @@ x-hardened: &hardened
   cap_drop: [ALL]
   security_opt:
     - no-new-privileges=true
-  pids_limit: 256
+  pids_limit: 2048
   restart: unless-stopped
   logging: *default-logging
 
@@ -78,6 +79,7 @@ volumes:
   pi-pocket-data:
   pi-data:
   claude-home:
+  roam-home:
   pi-workspace:
     driver: local
     driver_opts:
@@ -265,6 +267,51 @@ services:
     networks:
       internal:
 
+  roam:
+    <<: *hardened
+    build:
+      context: ./docker
+      dockerfile: pi-roam.Dockerfile
+      args:
+        NODE_VERSION: 26
+        PI_ROAM_VERSION: ${PI_ROAM_VERSION:-1.12.0}
+        APP_UID: ${APP_UID?}
+        APP_GID: ${APP_GID?}
+    image: local/pi-roam:${PI_ROAM_VERSION:-latest}
+    init: true
+    environment:
+      <<: [*ca-environment, *secrets-environment, *git-environment]
+      HOME: /home/user
+      XDG_CONFIG_HOME: /home/user/.config
+      XDG_DATA_HOME: /home/user/.local/share
+      XDG_STATE_HOME: /home/user/.local/state
+      XDG_CACHE_HOME: /home/user/.cache
+      XDG_RUNTIME_DIR: /run/user/${APP_UID?}
+      PI_ROAM_PUBLIC_HOST: ${PI_ROAM_PUBLIC_HOST:-}
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=512m
+      - /run/user/${APP_UID?}:rw,nosuid,noexec,size=64m,uid=${APP_UID?},gid=${APP_GID?},mode=0700
+    mem_limit: 2g
+    cpus: 2
+    pids_limit: 1024
+    expose:
+      - "8799"
+    working_dir: /workspace
+    extra_hosts: *internal-hosts
+    networks:
+      internal:
+        ipv4_address: 172.28.0.30
+    volumes:
+      - *ca-certs
+      - roam-home:/home/user
+      - pi-workspace:/workspace
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:8799/"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
   ingress:
     <<: *hardened
     image: nginx/nginx-unprivileged:1.31.10-alpine-perl
@@ -278,6 +325,8 @@ services:
       # Bind to loopback with PI_POCKET_BIND=127.0.0.1 when only this host
       # should reach the app. The default keeps the LAN behaviour.
       - "${PI_POCKET_BIND:-0.0.0.0}:8787:8787"
+      # Shared ingress also publishes Pi Roam on :8799.
+      - "${PI_ROAM_BIND:-0.0.0.0}:${PI_ROAM_PORT:-8799}:8799"
     mem_limit: 128m
     cpus: 0.1
     extra_hosts: *internal-hosts

@@ -45,6 +45,7 @@ transforms:
 
         # Source code
         - github.com
+        - codeload.github.com
         - github.githubassets.com
         - raw.githubusercontent.com
         - api.github.com
@@ -63,8 +64,9 @@ transforms:
         # - storage.googleapis.com
 
         # External Container registries (opt-in if needed)
+        - docker.io
         - index.docker.io # search
-        # - auth.docker.io # login
+        - auth.docker.io # login / token
         - registry-1.docker.io
         - production.cloudflare.docker.com
         - production.cloudfront.docker.com
@@ -76,23 +78,6 @@ transforms:
         # Quay.io
         # - quay.io
         # - "*.quay.io"
-
-  # Radius MCP
-  - name: oauth_token
-    config:
-      tokens:
-        - grant: refresh_token
-          client_id:
-            type: env
-            var: RADIUS_OAUTH_CLIENT_ID # "pi-gateway"
-          refresh_token:
-            type: env
-            var: RADIUS_OAUTH_REFRESH_TOKEN # pigr_... token
-          token_endpoint: "https://radius.pi.dev/v1/oauth/token"
-          scopes: ["gateway", "offline_access"]
-          rules: &radius-rules
-            - host: "radius.pi.dev"
-              paths: ["/mcp", "/mcp/*"]
 
   - name: secrets
     config:
@@ -122,7 +107,7 @@ transforms:
             formatter: "Bearer {{ .Value }}"
           rules:
             - host: radius.pi.dev
-              paths: ["/v1/*", "/mcp"]
+              paths: ["/v1/*"]
               require_tls: true
 
         - source:
@@ -153,7 +138,9 @@ mcp:
     message: "blocked by iron-proxy policy"
   servers:
     - name: radius
-      rules: *radius-rules
+      rules:
+        - host: "radius.pi.dev"
+          paths: ["/mcp"]
       tools:
         - name: "find_operations"
         - name: "gateway_health_read"

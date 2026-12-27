@@ -6,12 +6,13 @@ name: pi-pocket
 # inherited from docker-compose.base.yml.
 #
 # Harness profiles (choose one per deployment): `pocket` (Pi Pocket web UI),
-# `agent` (Pi Agent TUI), `claude` (Claude Code). `pocket` and `agent` can be
-# combined for the full stack. A harness must be selected explicitly.
+# `agent` (Pi Agent TUI), `claude` (Claude Code), `roam` (Pi Roam web UI).
+# `pocket` and `agent` can be combined for the full stack; `roam` can run
+# alongside them. A harness must be selected explicitly.
 x-proxy-environment: &proxy-environment
   HTTP_PROXY: http://gateway:8888
   HTTPS_PROXY: http://gateway:8888
-  NO_PROXY: "localhost,127.0.0.1,172.28.0.2,172.28.0.10,172.28.0.20,app,gateway,chrome,ingress"
+  NO_PROXY: "localhost,127.0.0.1,172.28.0.2,172.28.0.10,172.28.0.20,172.28.0.30,app,gateway,chrome,ingress,roam"
 
 x-internal: &internal
   depends_on:
@@ -129,14 +130,29 @@ services:
       gateway:
         condition: service_healthy
 
+  roam:
+    <<: *internal
+    extends:
+      file: docker-compose.base.yml
+      service: roam
+    profiles:
+      - roam
+    environment:
+      <<: *proxy-environment
+      NODE_USE_ENV_PROXY: 1
+    depends_on:
+      ca-init:
+        condition: service_completed_successfully
+      gateway:
+        condition: service_healthy
+
   ingress:
     extends:
       file: docker-compose.base.yml
       service: ingress
     profiles:
       - pocket
-    depends_on:
-      - app
+      - roam
 
 volumes:
   ca-private:
@@ -146,6 +162,7 @@ volumes:
   pi-pocket-data:
   pi-data:
   claude-home:
+  roam-home:
   pi-workspace:
     driver: local
     driver_opts:
