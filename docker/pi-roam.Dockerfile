@@ -35,9 +35,14 @@ RUN test "$APP_UID" -gt 0 && test "$APP_GID" -gt 0 && \
     chown -R user:user /home/user /workspace && \
     chmod 700 /home/user && chmod 755 /workspace
 
-COPY --chmod=0755 ./pi-roam/entrypoint.sh /usr/local/bin/pi-roam-entrypoint
+# Pi Roam: config (local)
 RUN mkdir /etc/pi
 COPY --chmod=0644 ./pi-roam/pi.json /etc/pi/pi.json
+
+COPY --chown=user:user ./pi/agent/AGENTS.md /home/user/.config/pi/AGENTS.md
+
+# Pi Roam: entrypoint
+COPY --chmod=0755 ./pi-roam/entrypoint.sh /usr/local/bin/pi-roam-entrypoint
 
 USER user:user
 
