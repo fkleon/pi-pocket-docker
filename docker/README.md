@@ -362,8 +362,9 @@ seconds after boot; the sidecar's healthcheck reports readiness.
 sidecar's network namespace, keeping `sandbox` on an isolated `macvlan` segment prevents both `podman` (`172.29.0.10`)
 and inner containers from reaching host `0.0.0.0` services via a bridge gateway. `gateway` always joins `sandbox` at
 `172.29.0.2` and binds the tunnel listener there (`IRON_PROXY_TUNNEL_LISTEN=172.29.0.2:8888`); with the `podman`
-profile off nothing reaches it. The Docker.io registry domains `index.docker.io` are allowlisted in
-`docker/iron-proxy.yaml` already; other external registries are opt-in — uncomment the domains you need.
+profile off nothing reaches it. The Docker Hub registry domains (`docker.io`, `index.docker.io`, `auth.docker.io`,
+`registry-1.docker.io`) are allowlisted in `docker/iron-proxy.yaml` already; other external registries are opt-in —
+uncomment the domains you need.
 
 Because `app` (`internal`) and `podman` (`sandbox`) share no network, inner containers cannot reach `app:8787`,
 `chrome:9222`, or `ingress`, and `app` cannot connect to ports published (`-p`) on `podman`'s network interface.

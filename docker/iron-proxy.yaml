@@ -45,6 +45,7 @@ transforms:
 
         # Source code
         - github.com
+        - codeload.github.com
         - github.githubassets.com
         - raw.githubusercontent.com
         - api.github.com
@@ -63,8 +64,9 @@ transforms:
         # - storage.googleapis.com
 
         # External Container registries (opt-in if needed)
+        - docker.io
         - index.docker.io # search
-        # - auth.docker.io # login
+        - auth.docker.io # login / token
         - registry-1.docker.io
         - production.cloudflare.docker.com
         - production.cloudfront.docker.com
